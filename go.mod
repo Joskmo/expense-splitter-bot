@@ -1,6 +1,6 @@
 module github.com/Joskmo/expense-splitter-bot
 
-go 1.26.0
+go 1.27.5
 
 require (
 	github.com/makiuchi-d/gozxing v0.1.1
