@@ -26,7 +26,11 @@ Open the bot shown in the logs and send `/start`. Run one polling instance per b
 2. Invite each friend by name. Send their one-time link privately. The first eligible user to redeem it takes that seat. New links last seven days by default, configurable from 1 to 365 days. Reissuing a link invalidates the previous one. Invited friends count in splits immediately, even before joining. Expiration does not remove a seat.
 3. For a guest without Telegram, select the person responsible for their share. For example, if you pay `90 dinner` in a EUR event with one friend and their guest, the friend owes you 60 EUR. Removing a payer also removes their guests from future splits. Past shares are never recalculated.
 4. Enter what you paid as an amount and a required comment. You can also send the amount first, edit it and then send the comment. Both `.` and `,` mean a decimal separator, never a thousands separator. Precision follows the currency: `1200 taxi` for JPY, `12.50 lunch` for USD, `4.275 coffee` for KWD. Amounts are stored in integer minor units. Leftover units go to the earliest active seats in join-list order.
-5. Alternatively, send the whole receipt, preferably as an uncompressed file. Tap an item to exclude it or tap again to restore it. Each page shows five items with a running total for the whole receipt. You can still send row numbers, e.g. `2, 4`. A new list replaces the old one; `0` restores everything. Confirm to save or use `/cancel` to discard. Check expense history and balances to see who should pay whom.
+5. Alternatively, send the receipt, preferably as an uncompressed file. Each page shows five items with a running total for the whole receipt. Confirm to save or use `/cancel` to discard.
+   - To share five of six bottles, tap `−` on the water row. At 69.99 each, the group pays 349.95 instead of 419.94. Tap `+` to add one back. The bot prorates the discounted line total and rounds once to the currency’s smallest unit.
+   - Tap an item to exclude or restore the entire line. You can also send row numbers to exclude, e.g. `2, 4`; `0` restores everything.
+   - To correct a misread name or purchase quantity, tap **Edit**, choose an item on the current page and select the field to correct. Correcting the purchase quantity keeps the original line total. Fractional weights count as a single line.
+6. Check expense history and balances to see who should pay whom.
 
 Use `/settings` to choose English, Russian or automatic language selection. The automatic setting selects Russian for `ru` and English otherwise.
 

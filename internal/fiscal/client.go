@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
+	"github.com/Joskmo/expense-splitter-bot/internal/receiptrow"
 )
 
 const (
@@ -101,11 +102,8 @@ func parseItems(body []byte, total int64) ([]domain.Item, error) {
 		Code int `json:"code"`
 		Data struct {
 			JSON struct {
-				TotalSum int64 `json:"totalSum"`
-				Items    []struct {
-					Name string `json:"name"`
-					Sum  int64  `json:"sum"`
-				} `json:"items"`
+				TotalSum int64            `json:"totalSum"`
+				Items    []receiptrow.Row `json:"items"`
 			} `json:"json"`
 		} `json:"data"`
 	}
@@ -123,7 +121,7 @@ func parseItems(body []byte, total int64) ([]domain.Item, error) {
 			return nil, errInvalidData
 		}
 		remaining -= item.Sum
-		items = append(items, domain.Item{Name: item.Name, Amount: item.Sum})
+		items = append(items, item.Item())
 	}
 	if remaining != 0 {
 		return nil, errInvalidData

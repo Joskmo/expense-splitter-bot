@@ -18,8 +18,9 @@ type Expense struct {
 }
 
 type Item struct {
-	Name   string
-	Amount int64
+	Name     string
+	Amount   int64
+	Quantity int
 }
 
 type Transfer struct {
@@ -49,7 +50,7 @@ func (e *Event) Record(actor int64, key string, amount int64, comment string, it
 	if len(items) > 0 {
 		remaining := amount
 		for _, item := range items {
-			if strings.TrimSpace(item.Name) == "" || item.Amount <= 0 || item.Amount > remaining {
+			if strings.TrimSpace(item.Name) == "" || item.Amount <= 0 || item.Amount > remaining || !item.validQuantity() {
 				return errors.New("invalid expense item")
 			}
 			remaining -= item.Amount
