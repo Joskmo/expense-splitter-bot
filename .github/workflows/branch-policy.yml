@@ -1,0 +1,62 @@
+name: Branch policy
+
+'on':
+  pull_request_target:
+    branches: [main, dev]
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+
+permissions:
+  statuses: write
+
+jobs:
+  branch-policy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate source and post commit status
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          BASE_REPO_ID: ${{ github.event.pull_request.base.repo.id }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          state=failure
+          case "$BASE_REF" in
+            main)
+              description='Main requires a same-repository hotfix/ branch with a nonempty suffix.'
+              if [[ -n "$HEAD_REPO_ID" && "$HEAD_REPO_ID" == "$BASE_REPO_ID" && "$HEAD_REF" == hotfix/?* ]]; then
+                state=success
+              fi
+              ;;
+            dev)
+              description='Dev requires an approved branch prefix with a nonempty suffix.'
+              case "$HEAD_REF" in
+                feature/?*|fix/?*|refactor/?*|ci/?*|docs/?*|chore/?*|test/?*|hotfix/?*) state=success ;;
+              esac
+              ;;
+            *)
+              printf '::error::Unexpected pull request base branch.\n'
+              exit 1
+              ;;
+          esac
+
+          if [[ ! "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            printf '::error::Invalid pull request head SHA.\n'
+            exit 1
+          fi
+
+          if [[ "$state" == success ]]; then
+            description='Source branch satisfies branch policy.'
+          fi
+
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/statuses/${HEAD_SHA}" \
+            --raw-field "state=${state}" \
+            --raw-field "context=branch-policy/${BASE_REF}" \
+            --raw-field "description=${description}" >/dev/null
+
+          if [[ "$state" == failure ]]; then
+            printf '::error::%s\n' "$description"
+            exit 1
+          fi
