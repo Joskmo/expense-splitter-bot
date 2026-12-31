@@ -1,0 +1,40 @@
+name: Branch policy
+
+'on':
+  pull_request:
+    branches: [main, dev]
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+
+permissions: {}
+
+jobs:
+  branch-policy:
+    name: branch-policy/${{ github.base_ref }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate source branch
+        shell: bash
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          BASE_REPO_ID: ${{ github.event.pull_request.base.repo.id }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
+        run: |
+          case "$BASE_REF" in
+            main)
+              if [[ -n "$HEAD_REPO_ID" && "$HEAD_REPO_ID" == "$BASE_REPO_ID" && "$HEAD_REF" == hotfix/?* ]]; then
+                exit 0
+              fi
+              printf '::error::Main requires a same-repository hotfix/ branch with a nonempty suffix.\n'
+              ;;
+            dev)
+              case "$HEAD_REF" in
+                feature/?*|fix/?*|refactor/?*|ci/?*|docs/?*|chore/?*|test/?*|hotfix/?*) exit 0 ;;
+              esac
+              printf '::error::Dev requires an approved branch prefix with a nonempty suffix.\n'
+              ;;
+            *)
+              printf '::error::Unexpected pull request base branch.\n'
+              ;;
+          esac
+          exit 1
