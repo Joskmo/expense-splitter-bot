@@ -47,6 +47,9 @@ func (r request) createEvent(title string) error {
 	if err != nil {
 		return r.say(r.m.askTitle, r.homeButton())
 	}
+	if err := e.SetCurrency(r.u.UserID, domain.CurrencyForLanguage(r.u.Language)); err != nil {
+		return r.storageError()
+	}
 	if err := r.repo.Create(r.ctx, e); err != nil {
 		return r.storageError()
 	}
@@ -77,7 +80,7 @@ func (r request) events(page int) error {
 func (r request) eventAction(verb, data string) error {
 	var owner bool
 	switch verb {
-	case "invite", "manual", "ttl":
+	case "invite", "manual", "ttl", "currency":
 		owner = true
 	case "open", "people", "spend", "scan", "balance", "history":
 	default:
@@ -110,10 +113,17 @@ func (r request) eventAction(verb, data string) error {
 		return r.people(e, page)
 	case "ttl":
 		return r.prompt(ttlStep, id, fmt.Sprintf(r.m.askTTL, e.Days))
+	case "currency":
+		if len(e.Expenses) != 0 {
+			return r.show(nil, r.m.currencyLocked, r.backButton(id))
+		}
+		return r.prompt(currencyStep, id, fmt.Sprintf(r.m.askCurrency, e.CurrencyCode()))
 	case "spend":
-		return r.prompt(spendStep, id, r.m.askSpend)
+		code := e.CurrencyCode()
+		return r.show(&dialogue{step: spendStep, eventID: id, currency: code}, r.spendPrompt(code), r.backButton(id))
 	case "scan":
-		return r.show(&dialogue{step: photoStep, eventID: id}, r.m.askPhoto,
+		code := e.CurrencyCode()
+		return r.show(&dialogue{step: photoStep, eventID: id, currency: code}, fmt.Sprintf(r.m.askPhoto, code),
 			eventButton(r.m.spend, "spend", id), r.backButton(id))
 	case "balance":
 		return r.balance(e)
@@ -136,8 +146,11 @@ func (r request) eventView(e *domain.Event, prefix string) error {
 	}
 	if e.Owner == r.u.UserID {
 		rows = append(rows, eventButton(r.m.invite, "invite", id), eventButton(r.m.manual, "manual", id), eventButton(r.m.ttl, "ttl", id))
+		if len(e.Expenses) == 0 {
+			rows = append(rows, eventButton(r.m.changeCurrency, "currency", id))
+		}
 	}
-	text := line(e.Title)
+	text := line(e.Title) + "\n" + fmt.Sprintf(r.m.eventCurrency, e.CurrencyCode())
 	if prefix != "" {
 		text = prefix + "\n\n" + text
 	}

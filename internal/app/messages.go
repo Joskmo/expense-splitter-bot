@@ -8,6 +8,8 @@ type messages struct {
 	back, prev, next, cancel, denied, stale, storageError            string
 	askTitle, owner, ownerTag                                        string
 	invite, manual, people, ttl, spend, scan, balance, history       string
+	eventCurrency, changeCurrency, askCurrency, badCurrency          string
+	currencyLocked, currencyChanged                                  string
 	askInvite, askTTL, badTTL, ttlSet, inviteLink, badInvite, joined string
 	chooseSponsor, askManual, addedPerson, badName                   string
 	pendingTag, sponsorTag, removedTag, reissue, removePerson        string
@@ -15,6 +17,7 @@ type messages struct {
 	askSpend, badExpense, savedExpense, alreadySaved                 string
 	noExpenses, noTransfers, transfer                                string
 	askPhoto, scanQuota, scanUnreadable, scanUnavailable             string
+	scanCurrencyMismatch, scanUnsupportedCurrency                    string
 	excludedTag, receiptTotals, askExclusions, badExclusions         string
 	emptyReceipt, confirmReceipt, receiptComment                     string
 }
@@ -78,14 +81,14 @@ var en = messages{
 	kickWarning:     "Remove %s? Any guests whose shares they cover will also be removed, and pending links will be revoked. Past shares and balances will not change.",
 	confirmKick:     "Confirm removal",
 	kicked:          "Participant removed. Past shares were kept.",
-	askSpend:        "Send the amount in rubles followed by a comment, for example: 12,34 food. The comment is required (1–160 characters).",
+	askSpend:        "Send the amount in %s followed by a comment, for example: %s food. The comment is required (1–160 characters).",
 	badExpense:      "Expense not saved. Check the amount and comment (1–160 characters).",
 	savedExpense:    "Expense saved: %s.",
 	alreadySaved:    "This expense was already saved.",
 	noExpenses:      "There are no expenses yet.",
 	noTransfers:     "No payments are needed.",
 	transfer:        "%s pays %s: %s\n",
-	askPhoto:        "Send a photo of the entire receipt with the QR code visible. The bot reads the QR code locally first. If fiscal lookup is enabled, fiscal details from the QR code may be sent to proverkacheka.com. The photo is sent to OpenAI only if the item list is still unavailable. You can enter the expense manually instead.",
+	askPhoto:        "Send the whole receipt as a photo or a PNG/JPEG file. Keep the QR code visible if there is one. Event currency (ISO): %s.\n\nThe bot first reads the QR code locally. If fiscal lookup is enabled, the bot may send only the fiscal data from the QR code to proverkacheka.com, and only for RUB receipts. The photo goes to OpenAI only if the bot can't get the list of items from the QR code or fiscal lookup.\n\nIf you'd rather not share the receipt, you can enter the expense manually instead.",
 	scanQuota:       "Receipt scanning is paused because the OpenAI quota or billing budget was reached. You can enter the expense manually.",
 	scanUnreadable:  "Couldn't read the receipt. Try a higher-quality photo: keep the whole receipt in focus and use good lighting. You can also enter the expense manually.",
 	scanUnavailable: "Receipt scanning is temporarily unavailable. Try again later or enter the expense manually.",
@@ -96,6 +99,15 @@ var en = messages{
 	emptyReceipt:    "Include at least one item to save this expense.",
 	confirmReceipt:  "Confirm and save %s",
 	receiptComment:  "Receipt",
+
+	eventCurrency:           "Currency: %s",
+	changeCurrency:          "Change currency",
+	askCurrency:             "Current currency: %s. Send a three-letter ISO currency code, for example USD, EUR or JPY.",
+	badCurrency:             "Currency not changed. Send a valid three-letter ISO code, for example USD, EUR or JPY.",
+	currencyLocked:          "The currency can't be changed after the first expense is saved.",
+	currencyChanged:         "Nothing was saved. The event currency changed. Start the expense again.",
+	scanCurrencyMismatch:    "The receipt currency doesn't match the event currency (%s). Nothing was saved. You can enter the expense manually.",
+	scanUnsupportedCurrency: "Receipt scanning isn't supported for %s. Enter the expense manually.",
 }
 
 var ru = messages{
@@ -147,14 +159,14 @@ var ru = messages{
 	kickWarning:     "Удалить участника %s? Участники, чьи доли он оплачивает, тоже будут удалены, а неиспользованные ссылки отозваны. Прошлые доли и баланс не изменятся.",
 	confirmKick:     "Подтвердить удаление",
 	kicked:          "Участник удалён. Прошлые доли сохранены.",
-	askSpend:        "Отправьте сумму в рублях и комментарий, например: 12,34 еда. Комментарий обязателен (1–160 символов).",
+	askSpend:        "Отправьте сумму в %s и комментарий, например: %s еда. Комментарий обязателен (1–160 символов).",
 	badExpense:      "Расход не сохранён. Проверьте сумму и комментарий (1–160 символов).",
 	savedExpense:    "Расход сохранён: %s.",
 	alreadySaved:    "Этот расход уже сохранён.",
 	noExpenses:      "Расходов пока нет.",
 	noTransfers:     "Переводить деньги не нужно.",
 	transfer:        "%s → %s: %s\n",
-	askPhoto:        "Отправьте фото всего чека так, чтобы был виден QR-код. Сначала бот считывает QR-код локально. Если включена проверка чека, фискальные данные из QR-кода могут быть отправлены на proverkacheka.com. Фото отправляется в OpenAI, только если список позиций получить не удалось. Вместо этого можно ввести расход вручную.",
+	askPhoto:        "Отправьте чек целиком: фото или файл PNG/JPEG. Если на чеке есть QR-код, убедитесь, что он виден. Валюта события (ISO): %s.\n\nСначала бот считывает QR-код локально. Если включена проверка чеков, бот может отправить на proverkacheka.com только фискальные данные из QR-кода и только для чеков в RUB. Фото отправляется в OpenAI, только если не удалось получить список позиций из QR-кода или через сервис проверки.\n\nЕсли не хотите отправлять чек, можно ввести расход вручную.",
 	scanQuota:       "Распознавание чеков приостановлено: исчерпана квота или бюджет OpenAI. Расход можно ввести вручную.",
 	scanUnreadable:  "Не удалось прочитать чек. Попробуйте сделать фото лучшего качества: снимите чек целиком при хорошем освещении и проверьте резкость. Можно также ввести расход вручную.",
 	scanUnavailable: "Распознавание чеков временно недоступно. Попробуйте позже или введите расход вручную.",
@@ -165,4 +177,13 @@ var ru = messages{
 	emptyReceipt:    "Чтобы сохранить расход, оставьте хотя бы одну позицию.",
 	confirmReceipt:  "Подтвердить и сохранить %s",
 	receiptComment:  "Чек",
+
+	eventCurrency:           "Валюта: %s",
+	changeCurrency:          "Изменить валюту",
+	askCurrency:             "Текущая валюта: %s. Отправьте трёхбуквенный код ISO, например USD, EUR или JPY.",
+	badCurrency:             "Валюта не изменена. Отправьте действительный трёхбуквенный код ISO, например USD, EUR или JPY.",
+	currencyLocked:          "После сохранения первого расхода валюту изменить нельзя.",
+	currencyChanged:         "Ничего не сохранено: валюта события изменилась. Начните ввод расхода заново.",
+	scanCurrencyMismatch:    "Валюта чека не совпадает с валютой события (%s). Ничего не сохранено. Расход можно ввести вручную.",
+	scanUnsupportedCurrency: "Распознавание чеков в %s не поддерживается. Введите расход вручную.",
 }

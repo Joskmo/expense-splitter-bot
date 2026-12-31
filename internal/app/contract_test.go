@@ -67,6 +67,8 @@ func TestContractManualExpenseReplayAndRemovedMemberBalance(t *testing.T) {
 	}
 	id := listed[0].ID
 	created.button(t, "spend:"+id)
+	h.click(contractOwner, "currency:"+id)
+	h.text(contractOwner, "RUB")
 	h.click(contractOwner, "events").button(t, "open:"+id)
 	view := h.click(contractOwner, "open:"+id)
 	for _, action := range []string{"spend:", "balance:", "history:"} {

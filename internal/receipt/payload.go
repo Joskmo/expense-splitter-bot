@@ -15,7 +15,7 @@ const (
 	maxAmount = 1_000_000_000_000
 )
 
-func jsonItems(raw string) []domain.Item {
+func jsonItems(raw string) ([]domain.Item, string) {
 	var receipt struct {
 		Total    int64           `json:"totalSum"`
 		Currency json.RawMessage `json:"currency"`
@@ -25,22 +25,43 @@ func jsonItems(raw string) []domain.Item {
 		} `json:"items"`
 	}
 	if err := json.Unmarshal([]byte(raw), &receipt); err != nil || len(receipt.Items) > maxItems {
-		return nil
+		return nil, ""
 	}
-	if receipt.Currency != nil {
-		var currency string
-		if err := json.Unmarshal(receipt.Currency, &currency); err != nil || currency != "RUB" {
-			return nil
-		}
+	currency := jsonCurrency(receipt.Currency)
+	if receipt.Currency != nil && currency == "" {
+		return nil, ""
 	}
 	items := make([]domain.Item, len(receipt.Items))
 	for i, row := range receipt.Items {
 		items[i] = domain.Item{Name: row.Name, Amount: row.Sum}
 	}
 	if !validItems(items, receipt.Total) {
-		return nil
+		return nil, ""
 	}
-	return items
+	return items, currency
+}
+
+// jsonReceiptCurrency uses totalSum as a receipt marker, even when rows cannot be decoded.
+func jsonReceiptCurrency(raw string) string {
+	var receipt struct {
+		Total    json.RawMessage `json:"totalSum"`
+		Currency json.RawMessage `json:"currency"`
+	}
+	if err := json.Unmarshal([]byte(raw), &receipt); err != nil || receipt.Total == nil {
+		return ""
+	}
+	return jsonCurrency(receipt.Currency)
+}
+
+func jsonCurrency(raw json.RawMessage) string {
+	var code string
+	if raw == nil || json.Unmarshal(raw, &code) != nil || code != strings.ToUpper(code) {
+		return ""
+	}
+	if _, err := domain.CurrencyScale(code); err != nil {
+		return ""
+	}
+	return code
 }
 
 func validItems(items []domain.Item, total int64) bool {

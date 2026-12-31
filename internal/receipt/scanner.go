@@ -3,17 +3,25 @@ package receipt
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
+	"strings"
 
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 	"github.com/makiuchi-d/gozxing"
 	"github.com/makiuchi-d/gozxing/qrcode"
 )
 
+const legacyCurrency = "RUB"
+
 type Scanner interface {
 	Scan(context.Context, []byte) ([]domain.Item, error)
+}
+
+type currencyScanner interface {
+	ScanCurrency(context.Context, []byte, string) ([]domain.Item, error)
 }
 
 type Lookup interface {
@@ -32,28 +40,78 @@ func New(fallback Scanner, lookup Lookup) *ScannerChain {
 }
 
 func (s *ScannerChain) Scan(ctx context.Context, photo []byte) ([]domain.Item, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	var items []domain.Item
-	if raw := readQR(ctx, photo); raw != "" {
-		items = jsonItems(raw)
-		if items == nil && s.lookup != nil {
-			if total := fiscalTotal(raw); total > 0 && ctx.Err() == nil {
-				rows, err := s.lookup.Fetch(ctx, raw)
-				if err == nil && validItems(rows, total) {
-					items = rows
-				}
-			}
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if items != nil {
-		return items, nil
+	items, err := s.scanQR(ctx, photo, legacyCurrency)
+	// Legacy callers treat a foreign QR as unusable and still try OCR.
+	if err != domain.ErrCurrencyMismatch && (items != nil || err != nil) {
+		return items, err
 	}
 	return s.fallback.Scan(ctx, photo)
+}
+
+// ScanCurrency scans a receipt in the event currency without converting amounts.
+func (s *ScannerChain) ScanCurrency(ctx context.Context, photo []byte, code string) ([]domain.Item, error) {
+	currency := strings.ToUpper(strings.TrimSpace(code))
+	if _, err := domain.CurrencyScale(currency); err != nil {
+		return nil, err
+	}
+	items, err := s.scanQR(ctx, photo, currency)
+	if items != nil || err != nil {
+		return items, err
+	}
+	if fallback, ok := s.fallback.(currencyScanner); ok {
+		return fallback.ScanCurrency(ctx, photo, code)
+	}
+	if currency != legacyCurrency {
+		return nil, errors.New("receipt fallback does not support the event currency")
+	}
+	return s.fallback.Scan(ctx, photo)
+}
+
+func (s *ScannerChain) scanQR(ctx context.Context, photo []byte, code string) ([]domain.Item, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	raw := readQR(ctx, photo)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if raw == "" {
+		return nil, nil
+	}
+	items, declared := jsonItems(raw)
+	if items == nil {
+		declared = jsonReceiptCurrency(raw)
+	}
+	if declared != "" && declared != code {
+		return nil, domain.ErrCurrencyMismatch
+	}
+	if items != nil {
+		if declared == "" && code != legacyCurrency {
+			return nil, nil
+		}
+		return items, nil
+	}
+	total := fiscalTotal(raw)
+	if total == 0 {
+		return nil, nil
+	}
+	if code != legacyCurrency {
+		return nil, domain.ErrCurrencyMismatch
+	}
+	if s.lookup == nil {
+		return nil, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	items, err := s.lookup.Fetch(ctx, raw)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, ctxErr
+	}
+	if err != nil || !validItems(items, total) {
+		return nil, nil
+	}
+	return items, nil
 }
 
 func readQR(ctx context.Context, photo []byte) string {

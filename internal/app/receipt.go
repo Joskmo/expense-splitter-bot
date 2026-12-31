@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -18,38 +19,60 @@ type receipt struct {
 	excluded []bool
 }
 
+type currencyScanner interface {
+	ScanCurrency(context.Context, []byte, string) ([]domain.Item, error)
+}
+
 func (r request) scanPhoto(d *dialogue) error {
-	if r.loadEvent(d.eventID, false) == nil {
+	e := r.loadEvent(d.eventID, false)
+	if e == nil {
 		r.clear()
 		return r.denied()
 	}
+	if e.CurrencyCode() != d.currency {
+		return r.currencyChanged(d.eventID)
+	}
 	if r.scanner == nil {
-		return r.scanFailure(d.eventID, vision.ErrUnavailable)
+		return r.scanFailure(d, vision.ErrUnavailable)
+	}
+	scanner, aware := r.scanner.(currencyScanner)
+	if !aware && d.currency != "RUB" {
+		return r.show(nil, fmt.Sprintf(r.m.scanUnsupportedCurrency, d.currency),
+			eventButton(r.m.spend, "spend", d.eventID), r.backButton(d.eventID))
 	}
 	photo, err := r.tg.Photo(r.ctx, r.u.PhotoID)
 	if err != nil {
-		return r.scanFailure(d.eventID, vision.ErrUnavailable)
+		return r.scanFailure(d, vision.ErrUnavailable)
 	}
-	items, err := r.scanner.Scan(r.ctx, photo)
+	var items []domain.Item
+	if aware {
+		items, err = scanner.ScanCurrency(r.ctx, photo, d.currency)
+	} else {
+		items, err = r.scanner.Scan(r.ctx, photo)
+	}
 	if err != nil {
-		return r.scanFailure(d.eventID, err)
+		return r.scanFailure(d, err)
 	}
 	if !validItems(items) {
-		return r.scanFailure(d.eventID, vision.ErrUnreadable)
+		return r.scanFailure(d, vision.ErrUnreadable)
 	}
 	x := &receipt{updateID: r.u.ID, items: slices.Clone(items), excluded: make([]bool, len(items))}
-	return r.previewReceipt(d.eventID, x)
+	return r.previewReceipt(d.eventID, d.currency, x)
 }
 
-func (r request) scanFailure(id string, err error) error {
+func (r request) scanFailure(d *dialogue, err error) error {
 	text := r.m.scanUnavailable
-	if errors.Is(err, vision.ErrQuota) {
+	switch {
+	case errors.Is(err, domain.ErrCurrencyMismatch):
+		r.clear()
+		text = fmt.Sprintf(r.m.scanCurrencyMismatch, d.currency)
+	case errors.Is(err, vision.ErrQuota):
 		r.clear()
 		text = r.m.scanQuota
-	} else if errors.Is(err, vision.ErrUnreadable) {
+	case errors.Is(err, vision.ErrUnreadable):
 		text = r.m.scanUnreadable
 	}
-	return r.say(text, eventButton(r.m.spend, "spend", id), r.backButton(id))
+	return r.say(text, eventButton(r.m.spend, "spend", d.eventID), r.backButton(d.eventID))
 }
 
 func validItems(items []domain.Item) bool {
@@ -68,9 +91,13 @@ func validItems(items []domain.Item) bool {
 }
 
 func (r request) excludeItems(d *dialogue, text string) error {
-	if r.loadEvent(d.eventID, false) == nil {
+	e := r.loadEvent(d.eventID, false)
+	if e == nil {
 		r.clear()
 		return r.denied()
+	}
+	if e.CurrencyCode() != d.currency {
+		return r.currencyChanged(d.eventID)
 	}
 	excluded, ok := exclusions(text, len(d.receipt.items))
 	if !ok {
@@ -78,7 +105,7 @@ func (r request) excludeItems(d *dialogue, text string) error {
 	}
 	x := *d.receipt
 	x.excluded = excluded
-	return r.previewReceipt(d.eventID, &x)
+	return r.previewReceipt(d.eventID, d.currency, &x)
 }
 
 func exclusions(text string, count int) ([]bool, bool) {
@@ -96,7 +123,7 @@ func exclusions(text string, count int) ([]bool, bool) {
 	return excluded, true
 }
 
-func (r request) previewReceipt(id string, x *receipt) error {
+func (r request) previewReceipt(id, code string, x *receipt) error {
 	var text strings.Builder
 	var total, remaining int64
 	for i, item := range x.items {
@@ -107,14 +134,15 @@ func (r request) previewReceipt(id string, x *receipt) error {
 		} else {
 			remaining += item.Amount
 		}
-		fmt.Fprintf(&text, "%d. %s — %s%s\n", i+1, line(item.Name), rubles(item.Amount), tag)
+		fmt.Fprintf(&text, "%d. %s — %s%s\n", i+1, line(item.Name), money(item.Amount, code), tag)
 	}
-	fmt.Fprintf(&text, r.m.receiptTotals, rubles(total), rubles(remaining))
+	remainingText := money(remaining, code)
+	fmt.Fprintf(&text, r.m.receiptTotals, money(total, code), remainingText)
 	fmt.Fprintln(&text, r.m.askExclusions)
-	d := &dialogue{step: receiptStep, eventID: id, receipt: x}
+	d := &dialogue{step: receiptStep, eventID: id, currency: code, receipt: x}
 	var rows [][]telegram.Button
 	if remaining > 0 {
-		rows = append(rows, d.button(fmt.Sprintf(r.m.confirmReceipt, rubles(remaining)), saveReceipt, 0))
+		rows = append(rows, d.button(fmt.Sprintf(r.m.confirmReceipt, remainingText), saveReceipt, 0))
 	} else {
 		fmt.Fprintln(&text, r.m.emptyReceipt)
 	}
@@ -134,5 +162,5 @@ func (r request) confirmReceipt(d *dialogue) error {
 	if amount == 0 {
 		return r.stale()
 	}
-	return r.recordExpense(d.eventID, x.updateID, amount, r.m.receiptComment, items)
+	return r.recordExpense(d, x.updateID, amount, r.m.receiptComment, items)
 }

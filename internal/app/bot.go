@@ -55,6 +55,7 @@ const (
 	spendStep
 	photoStep
 	receiptStep
+	currencyStep
 )
 
 type actionKind uint8
@@ -74,12 +75,13 @@ type action struct {
 }
 
 type dialogue struct {
-	step    step
-	eventID string
-	sponsor int
-	receipt *receipt
-	nonce   string
-	actions map[string]action
+	step     step
+	eventID  string
+	currency string
+	sponsor  int
+	receipt  *receipt
+	nonce    string
+	actions  map[string]action
 }
 
 // Actions belong to one displayed keyboard, not just to an event or user.
@@ -151,8 +153,10 @@ func (r request) route() error {
 			return r.addPerson(d, text)
 		case ttlStep:
 			return r.setDays(d.eventID, text)
+		case currencyStep:
+			return r.setCurrency(d.eventID, text)
 		case spendStep:
-			return r.manualExpense(d.eventID, text)
+			return r.manualExpense(d, text)
 		case receiptStep:
 			return r.excludeItems(d, text)
 		}
