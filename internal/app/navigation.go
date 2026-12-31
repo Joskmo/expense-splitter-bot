@@ -11,7 +11,24 @@ import (
 )
 
 func (r request) home() error {
-	return r.show(nil, r.m.home, button(r.m.newEvent, "new"), button(r.m.events, "events"), button(r.m.settings, "settings"))
+	r.clear()
+	events, err := r.repo.List(r.ctx, r.u.UserID)
+	if err != nil {
+		return r.storageError()
+	}
+	text := r.m.home + "\n\n" + r.m.recentEvents
+	if len(events) == 0 {
+		text = r.m.home + "\n\n" + r.m.homeEmpty
+	}
+	rows := make([][]telegram.Button, 0, 5)
+	for _, e := range events[:min(3, len(events))] {
+		rows = append(rows, eventButton(line(e.Title), "open", e.ID))
+	}
+	rows = append(rows, button("➕ "+r.m.newEvent, "new"), []telegram.Button{
+		{Text: "📂 " + r.m.events, Data: "events"},
+		{Text: "⚙️ " + r.m.settings, Data: "settings"},
+	})
+	return r.show(nil, text, rows...)
 }
 
 func (r request) homeButton() []telegram.Button { return button(r.m.homeLabel, "home") }
@@ -80,9 +97,9 @@ func (r request) events(page int) error {
 func (r request) eventAction(verb, data string) error {
 	var owner bool
 	switch verb {
-	case "invite", "manual", "ttl", "currency":
+	case "invite", "manual", "manage", "ttl", "currency":
 		owner = true
-	case "open", "people", "spend", "scan", "balance", "history":
+	case "open", "people", "spend", "scan", "privacy", "balance", "history":
 	default:
 		return r.stale()
 	}
@@ -94,7 +111,7 @@ func (r request) eventAction(verb, data string) error {
 	if paged {
 		var ok bool
 		page, ok = pageNumber(suffix)
-		if !ok || (verb != "people" && verb != "manual") {
+		if !ok || (verb != "people" && verb != "manual" && verb != "history") {
 			return r.stale()
 		}
 	}
@@ -111,6 +128,8 @@ func (r request) eventAction(verb, data string) error {
 		return r.sponsors(e, page)
 	case "people":
 		return r.people(e, page)
+	case "manage":
+		return r.eventSettings(e)
 	case "ttl":
 		return r.prompt(ttlStep, id, fmt.Sprintf(r.m.askTTL, e.Days))
 	case "currency":
@@ -124,11 +143,14 @@ func (r request) eventAction(verb, data string) error {
 	case "scan":
 		code := e.CurrencyCode()
 		return r.show(&dialogue{step: photoStep, eventID: id, currency: code}, fmt.Sprintf(r.m.askPhoto, code),
-			eventButton(r.m.spend, "spend", id), r.backButton(id))
+			eventButton(r.m.spend, "spend", id), eventButton(r.m.receiptPrivacy, "privacy", id), r.backButton(id))
+	case "privacy":
+		return r.show(nil, r.m.receiptPrivacy+"\n\n"+fmt.Sprintf(r.m.photoDisclosure, e.CurrencyCode()),
+			eventButton(r.m.backToScan, "scan", id))
 	case "balance":
 		return r.balance(e)
 	case "history":
-		return r.history(e)
+		return r.historyPage(e, page)
 	}
 	return r.stale()
 }
@@ -137,28 +159,15 @@ func (r request) prompt(s step, id, text string) error {
 	return r.show(&dialogue{step: s, eventID: id}, text, r.backButton(id))
 }
 
-func (r request) eventView(e *domain.Event, prefix string) error {
-	id := e.ID
-	rows := [][]telegram.Button{
-		eventButton(r.m.spend, "spend", id), eventButton(r.m.scan, "scan", id),
-		eventButton(r.m.balance, "balance", id), eventButton(r.m.history, "history", id),
-		eventButton(r.m.people, "people", id),
-	}
-	if e.Owner == r.u.UserID {
-		rows = append(rows, eventButton(r.m.invite, "invite", id), eventButton(r.m.manual, "manual", id), eventButton(r.m.ttl, "ttl", id))
-		if len(e.Expenses) == 0 {
-			rows = append(rows, eventButton(r.m.changeCurrency, "currency", id))
-		}
-	}
-	text := line(e.Title) + "\n" + fmt.Sprintf(r.m.eventCurrency, e.CurrencyCode())
-	if prefix != "" {
-		text = prefix + "\n\n" + text
-	}
-	return r.show(nil, text, append(rows, button(r.m.events, "events"), r.homeButton())...)
+func eventControl(label, verb, id string) telegram.Button {
+	return telegram.Button{Text: label, Data: verb + ":" + id}
 }
 
-func eventButton(label, verb, id string) []telegram.Button { return button(label, verb+":"+id) }
-func (r request) backButton(id string) []telegram.Button   { return eventButton(r.m.back, "open", id) }
+func eventButton(label, verb, id string) []telegram.Button {
+	return []telegram.Button{eventControl(label, verb, id)}
+}
+
+func (r request) backButton(id string) []telegram.Button { return eventButton(r.m.back, "open", id) }
 
 const pageSize = 8
 

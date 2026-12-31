@@ -1,0 +1,94 @@
+package app
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/Joskmo/expense-splitter-bot/internal/domain"
+	"github.com/Joskmo/expense-splitter-bot/internal/telegram"
+)
+
+func (r request) eventView(e *domain.Event, prefix string) error {
+	viewer, ok := e.MemberFor(r.u.UserID)
+	if !ok {
+		return r.denied()
+	}
+	active := 0
+	for _, m := range e.Members {
+		if m.Active {
+			active++
+		}
+	}
+	var total, paid, share int64
+	for _, x := range e.Expenses {
+		total += x.Amount
+		if x.Payer == viewer.ID {
+			paid += x.Amount
+		}
+		// Stored shares already include any guests the viewer sponsored at the time.
+		share += x.Shares[viewer.ID]
+	}
+	code := e.CurrencyCode()
+	amount := func(minor int64) string { return domain.FormatMoney(minor, code) + " " + code }
+	var text strings.Builder
+	if prefix != "" {
+		fmt.Fprintf(&text, "%s\n\n", prefix)
+	}
+	fmt.Fprintf(&text, "%s\n", line(e.Title))
+	fmt.Fprintf(&text, r.m.activeParticipants, active)
+	fmt.Fprintf(&text, " · "+r.m.eventCurrency+"\n\n", code)
+	if len(e.Expenses) == 0 {
+		text.WriteString(r.m.noExpenses)
+	} else {
+		switch net := paid - share; {
+		case net > 0:
+			fmt.Fprintf(&text, r.m.viewerIsOwed, amount(net))
+		case net < 0:
+			fmt.Fprintf(&text, r.m.viewerOwes, amount(-net))
+		default:
+			text.WriteString(r.m.viewerSettled)
+		}
+		fmt.Fprintf(&text, "\n\n"+r.m.totalSpent, amount(total))
+		if paid != 0 {
+			fmt.Fprintf(&text, "\n"+r.m.viewerPaid, amount(paid))
+		}
+		if share != 0 {
+			fmt.Fprintf(&text, "\n"+r.m.viewerShare, amount(share))
+		}
+	}
+
+	id := e.ID
+	rows := [][]telegram.Button{
+		{eventControl("➕ "+r.m.shortExpense, "spend", id), eventControl("📷 "+r.m.scan, "scan", id)},
+		{eventControl("⚖️ "+r.m.balance, "balance", id), eventControl("🧾 "+r.m.shortHistory, "history", id)},
+		eventButton("👥 "+r.m.shortPeople, "people", id),
+	}
+	if e.Owner == r.u.UserID {
+		rows[2] = append(rows[2], eventControl("⚙ "+r.m.settings, "manage", id))
+		if len(e.Expenses) == 0 && active == 1 {
+			fmt.Fprintf(&text, "\n\n%s", r.m.inviteHint)
+			rows = append(rows, eventButton("🔗 "+r.m.invite, "invite", id))
+		}
+	}
+	rows = append(rows, []telegram.Button{
+		{Text: "📂 " + r.m.events, Data: "events"},
+		{Text: "🏠 " + r.m.homeLabel, Data: "home"},
+	})
+	return r.show(nil, text.String(), rows...)
+}
+
+func (r request) eventSettings(e *domain.Event) error {
+	linkLifetime := r.m.linkDays
+	if e.Days == 1 {
+		linkLifetime = r.m.linkDay
+	}
+	text := fmt.Sprintf("%s\n%s\n\n%s\n%s", r.m.eventSettings, line(e.Title),
+		fmt.Sprintf(r.m.eventCurrency, e.CurrencyCode()), fmt.Sprintf(linkLifetime, e.Days))
+	rows := [][]telegram.Button{eventButton(r.m.ttl, "ttl", e.ID)}
+	if len(e.Expenses) == 0 {
+		rows = append(rows, eventButton(r.m.changeCurrency, "currency", e.ID))
+	} else {
+		text += "\n\n" + r.m.currencyLocked
+	}
+	return r.show(nil, text, append(rows, r.backButton(e.ID))...)
+}

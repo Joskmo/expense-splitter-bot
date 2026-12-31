@@ -6,25 +6,49 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 )
 
-func (r request) spendPrompt(code string) string {
-	return fmt.Sprintf(r.m.askSpend, code, domain.FormatMoney(1234, code))
+func (r request) manualExpense(d *dialogue, text string) error {
+	if d.amount > 0 {
+		// A repeated amount message is not a comment.
+		if _, err := parseSpendAmount(text, d.currency); err == nil || !validExpenseComment(text) {
+			return r.askExpenseComment(d)
+		}
+		return r.recordExpense(d, r.u.ID, d.amount, text, nil)
+	}
+
+	input, comment := text, ""
+	if end := strings.IndexFunc(text, unicode.IsSpace); end >= 0 {
+		input, comment = text[:end], strings.TrimSpace(text[end:])
+	}
+	amount, err := parseSpendAmount(input, d.currency)
+	if err != nil || (comment != "" && !validExpenseComment(comment)) {
+		return r.say(r.spendPrompt(d.currency), r.backButton(d.eventID))
+	}
+	if comment != "" {
+		return r.recordExpense(d, r.u.ID, amount, comment, nil)
+	}
+
+	e := r.loadEvent(d.eventID, false)
+	if e == nil {
+		r.clear()
+		return r.denied()
+	}
+	if e.CurrencyCode() != d.currency {
+		return r.currencyChanged(d.eventID)
+	}
+	return r.askExpenseComment(&dialogue{step: spendStep, eventID: d.eventID, currency: d.currency, amount: amount})
 }
 
-func (r request) manualExpense(d *dialogue, text string) error {
-	end := strings.IndexFunc(text, unicode.IsSpace)
-	if end < 0 {
-		return r.say(r.spendPrompt(d.currency), r.backButton(d.eventID))
-	}
-	amount, err := domain.ParseMoney(strings.ReplaceAll(text[:end], ",", "."), d.currency)
-	comment := strings.TrimSpace(text[end:])
-	if err != nil || comment == "" {
-		return r.say(r.spendPrompt(d.currency), r.backButton(d.eventID))
-	}
-	return r.recordExpense(d, r.u.ID, amount, comment, nil)
+func parseSpendAmount(text, code string) (int64, error) {
+	return domain.ParseMoney(strings.ReplaceAll(text, ",", "."), code)
+}
+
+func validExpenseComment(text string) bool {
+	return strings.TrimSpace(text) != "" && utf8.ValidString(text) && utf8.RuneCountInString(text) <= 160
 }
 
 func (r request) recordExpense(d *dialogue, updateID, amount int64, comment string, items []domain.Item) error {
@@ -49,32 +73,9 @@ func (r request) recordExpense(d *dialogue, updateID, amount int64, comment stri
 	if err != nil {
 		return r.writeFailure(err, d.eventID, r.m.badExpense)
 	}
+	if d.step == spendStep {
+		saved := event.Expenses[len(event.Expenses)-1]
+		return r.eventView(event, r.expenseSaved(saved, d.currency))
+	}
 	return r.eventView(event, fmt.Sprintf(r.m.savedExpense, money(amount, d.currency)))
-}
-
-func (r request) history(e *domain.Event) error {
-	var text strings.Builder
-	code := e.CurrencyCode()
-	fmt.Fprintf(&text, "%s (%s)\n", r.m.history, code)
-	if len(e.Expenses) == 0 {
-		fmt.Fprintln(&text, r.m.noExpenses)
-	}
-	for _, x := range e.Expenses {
-		fmt.Fprintf(&text, "%s — %s: %s\n", memberName(e, x.Payer), money(x.Amount, code), line(x.Comment))
-	}
-	return r.show(nil, text.String(), r.backButton(e.ID))
-}
-
-func (r request) balance(e *domain.Event) error {
-	var text strings.Builder
-	code := e.CurrencyCode()
-	fmt.Fprintf(&text, "%s (%s)\n", r.m.balance, code)
-	transfers := e.Transfers()
-	if len(transfers) == 0 {
-		fmt.Fprintln(&text, r.m.noTransfers)
-	}
-	for _, t := range transfers {
-		fmt.Fprintf(&text, r.m.transfer, memberName(e, t.From), memberName(e, t.To), money(t.Amount, code))
-	}
-	return r.show(nil, text.String(), r.backButton(e.ID))
 }
