@@ -55,6 +55,10 @@ const (
 	photoStep
 	receiptStep
 	currencyStep
+	receiptEditListStep
+	receiptEditItemStep
+	receiptEditNameStep
+	receiptEditQuantityStep
 )
 
 type actionKind uint8
@@ -74,14 +78,15 @@ type action struct {
 }
 
 type dialogue struct {
-	step     step
-	eventID  string
-	currency string
-	amount   int64
-	sponsor  int
-	receipt  *receipt
-	nonce    string
-	actions  map[string]action
+	step         step
+	eventID      string
+	currency     string
+	amount       int64
+	sponsor      int
+	receipt      *receipt
+	receiptIndex int
+	nonce        string
+	actions      map[string]action
 }
 
 // Actions belong to one displayed keyboard, not just to an event or user.
@@ -161,6 +166,8 @@ func (r request) route() error {
 			return r.manualExpense(d, text)
 		case receiptStep:
 			return r.excludeItems(d, text)
+		case receiptEditNameStep, receiptEditQuantityStep:
+			return r.editReceiptText(d, r.u.Text)
 		}
 	}
 	if r.u.Text != "" {
@@ -242,8 +249,7 @@ func (r request) privateAction(data string) error {
 	case saveReceipt:
 		return r.confirmReceipt(d)
 	case cancelReceipt:
-		r.clear()
-		return r.eventAction("open", d.eventID)
+		return r.receiptAction(d, a)
 	default:
 		if a.kind >= 100 {
 			return r.receiptAction(d, a)

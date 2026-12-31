@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -15,6 +16,7 @@ import (
 type receipt struct {
 	updateID int64 // The photo update identifies the expense across confirmation attempts.
 	items    []domain.Item
+	kept     []int // Positive counts are retained while a line is toggled off.
 	excluded []bool
 	page     int
 }
@@ -52,7 +54,11 @@ func (r request) scanPhoto(d *dialogue) error {
 	if !validItems(items) {
 		return r.scanFailure(d, vision.ErrUnreadable)
 	}
-	x := &receipt{updateID: r.u.ID, items: slices.Clone(items), excluded: make([]bool, len(items))}
+	if ok, err := r.checkReceiptEvent(d.eventID, d.currency); !ok {
+		return err
+	}
+	x := &receipt{updateID: r.u.ID, items: slices.Clone(items)}
+	x.restoreAll()
 	return r.previewReceipt(d.eventID, d.currency, x)
 }
 
@@ -90,7 +96,10 @@ func validItems(items []domain.Item) bool {
 	var total int64
 	for _, item := range items {
 		if strings.TrimSpace(item.Name) == "" || !utf8.ValidString(item.Name) || utf8.RuneCountInString(item.Name) > 80 ||
-			item.Amount <= 0 || item.Amount > 1e12-total {
+			item.Amount > 1e12-total {
+			return false
+		}
+		if _, err := item.Portion(item.Units()); err != nil {
 			return false
 		}
 		total += item.Amount
@@ -99,15 +108,19 @@ func validItems(items []domain.Item) bool {
 }
 
 func (r request) excludeItems(d *dialogue, text string) error {
+	if ok, err := r.checkReceiptEvent(d.eventID, d.currency); !ok {
+		return err
+	}
 	excluded, ok := exclusions(text, len(d.receipt.items))
 	if !ok {
-		if ok, err := r.checkReceiptEvent(d.eventID, d.currency); !ok {
-			return err
-		}
 		return r.say(r.m.badExclusions)
 	}
 	x := *d.receipt
-	x.excluded = excluded
+	if text == "0" {
+		x.restoreAll()
+	} else {
+		x.excluded = excluded
+	}
 	return r.previewReceipt(d.eventID, d.currency, &x)
 }
 
@@ -126,18 +139,59 @@ func exclusions(text string, count int) ([]bool, bool) {
 	return excluded, true
 }
 
-func (r request) confirmReceipt(d *dialogue) error {
-	x := d.receipt
-	var items []domain.Item
-	var amount int64
+func (x *receipt) restoreAll() {
+	x.kept = make([]int, len(x.items))
+	x.excluded = make([]bool, len(x.items))
 	for i, item := range x.items {
-		if !x.excluded[i] {
-			items = append(items, item)
-			amount += item.Amount
-		}
+		x.kept[i] = item.Units()
 	}
-	if amount == 0 {
+}
+
+func (x *receipt) adjustUnits(i, delta int) {
+	item := x.items[i]
+	keep := x.kept[i] + delta
+	if x.excluded[i] {
+		// At zero, jump to the first positive-money count. Portion is monotone.
+		keep = 1 + sort.Search(item.Units(), func(j int) bool {
+			_, err := item.Portion(j + 1)
+			return err == nil
+		})
+	}
+	_, err := item.Portion(keep)
+	x.excluded = slices.Clone(x.excluded)
+	x.excluded[i] = err != nil
+	if err == nil {
+		x.kept = slices.Clone(x.kept)
+		x.kept[i] = keep
+	}
+}
+
+func (x *receipt) portions() ([]domain.Item, int64, error) {
+	items := make([]domain.Item, len(x.items))
+	var total int64
+	for i, item := range x.items {
+		if x.excluded[i] {
+			continue
+		}
+		portion, err := item.Portion(x.kept[i])
+		if err != nil {
+			return nil, 0, err
+		}
+		items[i] = portion
+		total += portion.Amount
+	}
+	return items, total, nil
+}
+
+func (r request) confirmReceipt(d *dialogue) error {
+	if d.step != receiptStep || d.receipt == nil {
 		return r.stale()
 	}
+	x := d.receipt
+	items, amount, err := x.portions()
+	if err != nil || amount == 0 {
+		return r.stale()
+	}
+	items = slices.DeleteFunc(items, func(item domain.Item) bool { return item.Amount == 0 })
 	return r.recordExpense(d, x.updateID, amount, r.m.receiptComment, items)
 }
