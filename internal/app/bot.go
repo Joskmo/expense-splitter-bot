@@ -1,0 +1,315 @@
+package app
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/Joskmo/expense-splitter-bot/internal/domain"
+	"github.com/Joskmo/expense-splitter-bot/internal/telegram"
+)
+
+type Repository interface {
+	Create(context.Context, *domain.Event) error
+	Get(context.Context, string) (*domain.Event, error)
+	List(context.Context, int64) ([]domain.Event, error)
+	Update(context.Context, string, func(*domain.Event) error) error
+	Language(context.Context, int64) (string, error)
+	SetLanguage(context.Context, int64, string) error
+	FindInvite(context.Context, string) (string, error)
+}
+
+type Messenger interface {
+	Send(context.Context, int64, string, [][]telegram.Button) error
+	Answer(context.Context, string) error
+	Photo(context.Context, string) ([]byte, error)
+}
+
+type Scanner interface {
+	Scan(context.Context, []byte) ([]domain.Item, error)
+}
+
+// Bot handles updates sequentially in one polling instance.
+type Bot struct {
+	repo     Repository
+	tg       Messenger
+	scanner  Scanner
+	username string
+	steps    map[int64]*dialogue
+}
+
+func New(repo Repository, tg Messenger, scanner Scanner, username string) *Bot {
+	return &Bot{repo: repo, tg: tg, scanner: scanner, username: username, steps: make(map[int64]*dialogue)}
+}
+
+type step uint8
+
+const (
+	titleStep step = iota + 1
+	inviteStep
+	manualStep
+	ttlStep
+	spendStep
+	photoStep
+	receiptStep
+)
+
+type actionKind uint8
+
+const (
+	chooseSponsor actionKind = iota + 1
+	reissueInvite
+	askKick
+	confirmKick
+	saveReceipt
+	cancelReceipt
+)
+
+type action struct {
+	kind   actionKind
+	member int
+}
+
+type dialogue struct {
+	step    step
+	eventID string
+	sponsor int
+	receipt *receipt
+	nonce   string
+	actions map[string]action
+}
+
+// Actions belong to one displayed keyboard, not just to an event or user.
+func (d *dialogue) button(label string, kind actionKind, member int) []telegram.Button {
+	if d.actions == nil {
+		d.nonce = rand.Text()
+		d.actions = make(map[string]action)
+	}
+	data := "act:" + d.nonce + ":" + strconv.Itoa(len(d.actions))
+	d.actions[data] = action{kind, member}
+	return button(label, data)
+}
+
+type request struct {
+	*Bot
+	ctx context.Context
+	u   telegram.Update
+	m   *messages
+}
+
+var (
+	errSend    = errors.New("send Telegram response failed")
+	errAnswer  = errors.New("answer Telegram callback failed")
+	errStorage = errors.New("event storage operation failed")
+	errDenied  = errors.New("event access denied")
+	errInput   = errors.New("event input rejected")
+)
+
+func (b *Bot) Handle(ctx context.Context, u telegram.Update) error {
+	if u.UserID <= 0 {
+		return nil
+	}
+	var answerErr error
+	if u.CallbackID != "" && b.tg.Answer(ctx, u.CallbackID) != nil {
+		answerErr = errAnswer
+	}
+	r := request{Bot: b, ctx: ctx, u: u, m: localized("", u.Language)}
+	lang, err := b.repo.Language(ctx, u.UserID)
+	if err != nil {
+		return errors.Join(answerErr, r.storageError())
+	}
+	r.m = localized(lang, u.Language)
+	return errors.Join(answerErr, r.route())
+}
+
+func (r request) route() error {
+	if r.u.CallbackID != "" {
+		return r.callback(r.u.Data)
+	}
+	if r.u.Data != "" {
+		return nil
+	}
+	text := strings.TrimSpace(r.u.Text)
+	if strings.HasPrefix(text, "/") {
+		return r.command(text)
+	}
+	d := r.steps[r.u.UserID]
+	if r.u.PhotoID != "" {
+		if d != nil && d.step == photoStep {
+			return r.scanPhoto(d)
+		}
+		return nil
+	}
+	if r.u.Text != "" && d != nil {
+		switch d.step {
+		case titleStep:
+			return r.createEvent(text)
+		case inviteStep, manualStep:
+			return r.addPerson(d, text)
+		case ttlStep:
+			return r.setDays(d.eventID, text)
+		case spendStep:
+			return r.manualExpense(d.eventID, text)
+		case receiptStep:
+			return r.excludeItems(d, text)
+		}
+	}
+	if r.u.Text != "" {
+		return r.say(r.m.useMenu, r.homeButton())
+	}
+	return nil
+}
+
+func (r request) command(text string) error {
+	args := strings.Fields(text)
+	command, username, addressed := strings.Cut(args[0], "@")
+	if addressed && !strings.EqualFold(username, r.username) {
+		return nil
+	}
+	switch command {
+	case "/start":
+		switch len(args) {
+		case 1:
+			return r.home()
+		case 2:
+			r.clear()
+			return r.claimInvite(args[1])
+		default:
+			r.clear()
+			return r.say(r.m.badInvite, r.homeButton())
+		}
+	case "/cancel":
+		return r.home()
+	case "/settings":
+		return r.settings()
+	default:
+		return r.say(r.m.useMenu, r.homeButton())
+	}
+}
+
+func (r request) callback(data string) error {
+	if len(data) > 64 {
+		return r.stale()
+	}
+	switch data {
+	case "home":
+		return r.home()
+	case "new":
+		return r.show(&dialogue{step: titleStep}, r.m.askTitle, r.homeButton())
+	case "events":
+		return r.events(0)
+	case "settings":
+		return r.settings()
+	case "lang:ru", "lang:en", "lang:auto":
+		return r.setLanguage(strings.TrimPrefix(data, "lang:"))
+	}
+	verb, rest, _ := strings.Cut(data, ":")
+	if verb == "act" {
+		return r.privateAction(data)
+	}
+	if verb == "events" {
+		if page, ok := pageNumber(rest); ok {
+			return r.events(page)
+		}
+		return r.stale()
+	}
+	return r.eventAction(verb, rest)
+}
+
+func (r request) privateAction(data string) error {
+	d := r.steps[r.u.UserID]
+	if d == nil {
+		return r.stale()
+	}
+	a, ok := d.actions[data]
+	if !ok {
+		return r.stale()
+	}
+	switch a.kind {
+	case chooseSponsor, reissueInvite, askKick, confirmKick:
+		return r.personAction(d.eventID, a)
+	case saveReceipt:
+		return r.confirmReceipt(d)
+	case cancelReceipt:
+		r.clear()
+		return r.eventAction("open", d.eventID)
+	default:
+		return r.stale()
+	}
+}
+
+func (r request) loadEvent(id string, owner bool) *domain.Event {
+	e, err := r.repo.Get(r.ctx, id)
+	if err != nil || e == nil || !r.canAccess(e, owner) {
+		return nil
+	}
+	return e
+}
+
+func (r request) canAccess(e *domain.Event, owner bool) bool {
+	_, active := e.MemberFor(r.u.UserID)
+	return active && (!owner || e.Owner == r.u.UserID)
+}
+
+func (r request) updateEvent(id string, owner bool, mutate func(*domain.Event) error) error {
+	return r.repo.Update(r.ctx, id, func(e *domain.Event) error {
+		if !r.canAccess(e, owner) {
+			return errDenied
+		}
+		return mutate(e)
+	})
+}
+
+func (r request) clear() { delete(r.steps, r.u.UserID) }
+
+func (r request) show(d *dialogue, text string, rows ...[]telegram.Button) error {
+	r.clear()
+	if err := r.say(text, rows...); err != nil {
+		return err
+	}
+	if d != nil {
+		r.steps[r.u.UserID] = d
+	}
+	return nil
+}
+
+func (r request) say(text string, rows ...[]telegram.Button) error {
+	// Generated IDs fit; also guard IDs supplied by other repositories.
+	keyboard := rows[:0]
+	for _, row := range rows {
+		row = slices.DeleteFunc(row, func(b telegram.Button) bool { return len(b.Data) == 0 || len(b.Data) > 64 })
+		if len(row) != 0 {
+			keyboard = append(keyboard, row)
+		}
+	}
+	if r.tg.Send(r.ctx, r.u.UserID, text, keyboard) != nil {
+		return errSend
+	}
+	return nil
+}
+
+func (r request) storageError() error {
+	return errors.Join(errStorage, r.say(r.m.storageError, r.homeButton()))
+}
+
+func (r request) writeFailure(err error, id, invalid string) error {
+	switch {
+	case errors.Is(err, errDenied):
+		r.clear()
+		return r.denied()
+	case errors.Is(err, errInput):
+		return r.say(invalid, r.backButton(id))
+	default:
+		return r.storageError()
+	}
+}
+
+func (r request) denied() error { return r.say(r.m.denied, r.homeButton()) }
+func (r request) stale() error  { return r.say(r.m.stale) }
+
+func button(label, data string) []telegram.Button {
+	return []telegram.Button{{Text: label, Data: data}}
+}

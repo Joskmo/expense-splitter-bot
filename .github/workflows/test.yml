@@ -1,0 +1,34 @@
+name: Test
+
+on:
+  pull_request:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+jobs:
+  compose-tests:
+    name: compose-tests
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_DISABLE_ENV_FILE: 'true'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Vet, check formatting, and test in Docker Compose
+        if: ${{ hashFiles('go.mod') != '' }}
+        shell: bash
+        run: |
+          docker compose run --rm -T test go vet ./...
+          docker compose run --rm -T test sh -eu -c '
+            unformatted=$(gofmt -l .)
+            if [ -n "$unformatted" ]; then
+              printf "Files that need gofmt:\n%s\n" "$unformatted" >&2
+              exit 1
+            fi
+          '
+          docker compose run --rm -T test go test -race -cover ./...
