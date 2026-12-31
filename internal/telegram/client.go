@@ -17,6 +17,7 @@ import (
 const (
 	maxAPIResponse = 4 << 20
 	maxPhoto       = 10 << 20
+	maxDocument    = 20 << 20
 	maxTextUnits   = 4000
 )
 
@@ -100,14 +101,18 @@ func (c *Client) Photo(ctx context.Context, fileID string) ([]byte, error) {
 	if err := c.call(ctx, "getFile", map[string]string{"file_id": fileID}, &result); err != nil {
 		return nil, err
 	}
-	if result.Size > maxPhoto {
-		return nil, errors.New("telegram getFile: photo exceeds size limit")
-	}
 	if !validFilePath(result.Path) {
 		return nil, errors.New("telegram getFile: invalid file path")
 	}
+	limit := int64(maxPhoto)
+	if strings.HasPrefix(result.Path, "documents/") {
+		limit = maxDocument
+	}
+	if result.Size > limit {
+		return nil, errors.New("telegram getFile: photo exceeds size limit")
+	}
 	path := (&url.URL{Path: result.Path}).EscapedPath()
-	return c.request(ctx, "download photo", "/file"+c.botPath+"/"+path, nil, maxPhoto)
+	return c.request(ctx, "download photo", "/file"+c.botPath+"/"+path, nil, limit)
 }
 
 func validFilePath(path string) bool {
