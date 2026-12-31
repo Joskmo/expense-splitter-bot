@@ -46,10 +46,14 @@ func largestPhoto(photos []photoSize) string {
 type wireUpdate struct {
 	ID      int64 `json:"update_id"`
 	Message *struct {
-		From  user        `json:"from"`
-		Chat  chat        `json:"chat"`
-		Text  string      `json:"text"`
-		Photo []photoSize `json:"photo"`
+		From     user        `json:"from"`
+		Chat     chat        `json:"chat"`
+		Text     string      `json:"text"`
+		Photo    []photoSize `json:"photo"`
+		Document *struct {
+			ID       string `json:"file_id"`
+			MIMEType string `json:"mime_type"`
+		} `json:"document"`
 	} `json:"message"`
 	Callback *struct {
 		ID      string `json:"id"`
@@ -65,6 +69,9 @@ func (w wireUpdate) update() Update {
 	u := Update{ID: w.ID}
 	if m := w.Message; m != nil && m.Chat.isPrivateFor(m.From) {
 		photoID := largestPhoto(m.Photo)
+		if d := m.Document; photoID == "" && d != nil && (d.MIMEType == "image/png" || d.MIMEType == "image/jpeg") {
+			photoID = d.ID
+		}
 		if m.Text != "" || photoID != "" {
 			u.UserID, u.Name, u.Language = m.From.ID, m.From.Name, m.From.Language
 			u.Text, u.PhotoID = m.Text, photoID
