@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
+	"github.com/Joskmo/expense-splitter-bot/internal/receiptrow"
 )
 
 const (
@@ -17,12 +18,9 @@ const (
 
 func jsonItems(raw string) ([]domain.Item, string) {
 	var receipt struct {
-		Total    int64           `json:"totalSum"`
-		Currency json.RawMessage `json:"currency"`
-		Items    []struct {
-			Name string `json:"name"`
-			Sum  int64  `json:"sum"`
-		} `json:"items"`
+		Total    int64            `json:"totalSum"`
+		Currency json.RawMessage  `json:"currency"`
+		Items    []receiptrow.Row `json:"items"`
 	}
 	if err := json.Unmarshal([]byte(raw), &receipt); err != nil || len(receipt.Items) > maxItems {
 		return nil, ""
@@ -33,7 +31,7 @@ func jsonItems(raw string) ([]domain.Item, string) {
 	}
 	items := make([]domain.Item, len(receipt.Items))
 	for i, row := range receipt.Items {
-		items[i] = domain.Item{Name: row.Name, Amount: row.Sum}
+		items[i] = row.Item()
 	}
 	if !validItems(items, receipt.Total) {
 		return nil, ""

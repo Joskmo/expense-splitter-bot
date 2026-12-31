@@ -50,7 +50,7 @@ func TestReceiptContractReadsLocalJSON(t *testing.T) {
 			name:   "JPEG with RUB and a line sum",
 			raw:    `{"totalSum":250,"currency":"RUB","items":[{"name":"` + name + `","price":125,"quantity":2,"sum":250}]}`,
 			asJPEG: true,
-			want:   []domain.Item{{Name: name, Amount: 250}},
+			want:   []domain.Item{{Name: name, Amount: 250, Quantity: 2}},
 		},
 	}
 	for _, tc := range tests {
