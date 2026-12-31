@@ -6,7 +6,7 @@ services:
       TG_BOT_API_KEY: ${TG_BOT_API_KEY:-}
       CHATGPT_API_KEY: ${CHATGPT_API_KEY:-}
       PROVERKACHEKA_TOKEN: ${PROVERKACHEKA_TOKEN:-}
-      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1-mini}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
       DB_PATH: /data/events.db
     volumes:
       - events:/data

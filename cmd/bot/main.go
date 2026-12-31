@@ -73,13 +73,17 @@ func run(ctx context.Context) error {
 	return poll(ctx, tg, bot)
 }
 
-func newReceiptScanner() app.Scanner {
+func configuredModel() string {
 	model := strings.TrimSpace(os.Getenv("OPENAI_MODEL"))
 	if model == "" {
-		model = "gpt-4.1-mini"
+		return "gpt-6.2-sol"
 	}
-	fallback := vision.New(strings.TrimSpace(os.Getenv("CHATGPT_API_KEY")), model,
-		"https://api.openai.com/v1/chat/completions", &http.Client{Timeout: 30 * time.Second})
+	return model
+}
+
+func newReceiptScanner() app.Scanner {
+	fallback := vision.New(strings.TrimSpace(os.Getenv("CHATGPT_API_KEY")), configuredModel(),
+		"https://api.openai.com/v1/chat/completions", &http.Client{Timeout: 55 * time.Second})
 	var lookup receipt.Lookup
 	if token := strings.TrimSpace(os.Getenv("PROVERKACHEKA_TOKEN")); token != "" {
 		lookup = fiscal.New(token, "https://proverkacheka.com/api/v1/check/get", &http.Client{Timeout: 5 * time.Second})
