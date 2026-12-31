@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/Joskmo/expense-splitter-bot/internal/app"
+	"github.com/Joskmo/expense-splitter-bot/internal/fiscal"
+	"github.com/Joskmo/expense-splitter-bot/internal/receipt"
 	"github.com/Joskmo/expense-splitter-bot/internal/sqlite"
 	"github.com/Joskmo/expense-splitter-bot/internal/telegram"
 	"github.com/Joskmo/expense-splitter-bot/internal/vision"
@@ -66,15 +68,23 @@ func run(ctx context.Context) error {
 		return errors.New("Telegram getMe returned an invalid username")
 	}
 
+	bot := app.New(repo, tg, newReceiptScanner(), username)
+	log.Printf("Bot @%s started", username)
+	return poll(ctx, tg, bot)
+}
+
+func newReceiptScanner() app.Scanner {
 	model := strings.TrimSpace(os.Getenv("OPENAI_MODEL"))
 	if model == "" {
 		model = "gpt-4.1-mini"
 	}
-	scanner := vision.New(strings.TrimSpace(os.Getenv("CHATGPT_API_KEY")), model,
+	fallback := vision.New(strings.TrimSpace(os.Getenv("CHATGPT_API_KEY")), model,
 		"https://api.openai.com/v1/chat/completions", &http.Client{Timeout: 30 * time.Second})
-	bot := app.New(repo, tg, scanner, username)
-	log.Printf("Bot @%s started", username)
-	return poll(ctx, tg, bot)
+	var lookup receipt.Lookup
+	if token := strings.TrimSpace(os.Getenv("PROVERKACHEKA_TOKEN")); token != "" {
+		lookup = fiscal.New(token, "https://proverkacheka.com/api/v1/check/get", &http.Client{Timeout: 5 * time.Second})
+	}
+	return receipt.New(fallback, lookup)
 }
 
 func poll(ctx context.Context, source interface {
