@@ -8,78 +8,16 @@ import (
 	"time"
 
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
-	"github.com/Joskmo/expense-splitter-bot/internal/telegram"
 )
 
-func (r request) people(e *domain.Event, page int) error {
-	from, to, ok := pageBounds(len(e.Members), page)
-	if !ok {
-		return r.stale()
-	}
-	d := &dialogue{eventID: e.ID}
-	var rows [][]telegram.Button
-	var text strings.Builder
-	fmt.Fprintln(&text, r.m.people)
-	for _, m := range e.Members[from:to] {
-		name := line(m.Name)
-		description := name
-		switch {
-		case !m.Active:
-			description += r.m.removedTag
-		case m.ID == 1:
-			description += r.m.ownerTag
-		case m.Sponsor != 0:
-			description += fmt.Sprintf(r.m.sponsorTag, memberName(e, m.Sponsor))
-		case pending(m):
-			description += r.m.pendingTag
-		}
-		fmt.Fprintln(&text, description)
-		if e.Owner == r.u.UserID && m.Active && m.ID != 1 {
-			rows = append(rows, d.button(fmt.Sprintf(r.m.removePerson, name), askKick, m.ID))
-			if pending(m) {
-				rows = append(rows, d.button(fmt.Sprintf(r.m.reissue, name), reissueInvite, m.ID))
-			}
-		}
-	}
-	rows = r.paginate(rows, "people:"+e.ID, page, len(e.Members))
-	if e.Owner == r.u.UserID {
-		rows = append(rows, eventButton(r.m.invite, "invite", e.ID), eventButton(r.m.manual, "manual", e.ID))
-	}
-	if len(d.actions) == 0 {
-		d = nil
-	}
-	return r.show(d, text.String(), append(rows, r.backButton(e.ID))...)
-}
-
-func (r request) sponsors(e *domain.Event, page int) error {
-	var sponsors []domain.Member
-	for _, m := range e.Members {
-		if m.Active && m.Sponsor == 0 {
-			sponsors = append(sponsors, m)
-		}
-	}
-	from, to, ok := pageBounds(len(sponsors), page)
-	if !ok {
-		return r.stale()
-	}
-	d := &dialogue{eventID: e.ID}
-	var rows [][]telegram.Button
-	for _, m := range sponsors[from:to] {
-		label := line(m.Name)
-		if pending(m) {
-			label += r.m.pendingTag
-		}
-		rows = append(rows, d.button(label, chooseSponsor, m.ID))
-	}
-	rows = r.paginate(rows, "manual:"+e.ID, page, len(sponsors))
-	return r.show(d, r.m.chooseSponsor, append(rows, r.backButton(e.ID))...)
-}
+const inspectMember actionKind = 90
 
 func (r request) personAction(id string, a action) error {
 	switch a.kind {
 	case reissueInvite:
 		return r.issueLink(id, a.member, "")
 	case confirmKick:
+		r.clear()
 		return r.kick(id, a.member)
 	}
 	e := r.loadEvent(id, true)
@@ -93,6 +31,10 @@ func (r request) personAction(id string, a action) error {
 		return r.stale()
 	}
 	switch a.kind {
+	case inspectMember:
+		if m.ID != 1 {
+			return r.memberDetail(e, m)
+		}
 	case chooseSponsor:
 		if m.Sponsor == 0 {
 			d := &dialogue{step: manualStep, eventID: id, sponsor: m.ID}
@@ -159,7 +101,7 @@ func (r request) issueLink(id string, memberID int, name string) error {
 	}
 	link := "https://t.me/" + r.username + "?start=" + token
 	return r.show(nil, fmt.Sprintf(r.m.inviteLink, title, participant, link, expiry.UTC().Format("2006-01-02 15:04 UTC")),
-		eventButton(r.m.people, "people", id), r.backButton(id))
+		r.inviteAnotherButton(id), eventButton(r.m.people, "people", id), r.backButton(id))
 }
 
 func (r request) claimInvite(token string) error {
@@ -222,7 +164,6 @@ func (r request) kick(id string, memberID int) error {
 		return nil
 	})
 	if errors.Is(err, errInput) {
-		r.clear()
 		return r.stale()
 	}
 	if err != nil {

@@ -29,6 +29,7 @@ func TestOwnerInviteLinkIdentifiesEventAndParticipant(t *testing.T) {
 
 	h.click(contractOwner, "invite:"+id)
 	checkLink("create", func() { h.text(contractOwner, name) })
-	reissue := h.click(contractOwner, "people:"+id).labeled(t, "reissue")
+	person := h.click(contractOwner, "people:"+id).labeled(t, name)
+	reissue := h.click(contractOwner, person.Data).labeled(t, "reissue")
 	checkLink("reissue", func() { h.click(contractOwner, reissue.Data) })
 }

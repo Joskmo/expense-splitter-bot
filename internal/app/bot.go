@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -78,6 +77,7 @@ type dialogue struct {
 	step     step
 	eventID  string
 	currency string
+	amount   int64
 	sponsor  int
 	receipt  *receipt
 	nonce    string
@@ -97,9 +97,10 @@ func (d *dialogue) button(label string, kind actionKind, member int) []telegram.
 
 type request struct {
 	*Bot
-	ctx context.Context
-	u   telegram.Update
-	m   *messages
+	ctx           context.Context
+	u             telegram.Update
+	m             *messages
+	editMessageID int64
 }
 
 var (
@@ -129,6 +130,7 @@ func (b *Bot) Handle(ctx context.Context, u telegram.Update) error {
 
 func (r request) route() error {
 	if r.u.CallbackID != "" {
+		r.editMessageID = r.u.MessageID
 		return r.callback(r.u.Data)
 	}
 	if r.u.Data != "" {
@@ -143,7 +145,7 @@ func (r request) route() error {
 		if d != nil && d.step == photoStep {
 			return r.scanPhoto(d)
 		}
-		return nil
+		return r.photoHelp()
 	}
 	if r.u.Text != "" && d != nil {
 		switch d.step {
@@ -185,8 +187,10 @@ func (r request) command(text string) error {
 			r.clear()
 			return r.say(r.m.badInvite, r.homeButton())
 		}
-	case "/cancel":
+	case "/cancel", "/menu":
 		return r.home()
+	case "/events":
+		return r.events(0)
 	case "/settings":
 		return r.settings()
 	default:
@@ -233,7 +237,7 @@ func (r request) privateAction(data string) error {
 		return r.stale()
 	}
 	switch a.kind {
-	case chooseSponsor, reissueInvite, askKick, confirmKick:
+	case chooseSponsor, reissueInvite, askKick, confirmKick, inspectMember:
 		return r.personAction(d.eventID, a)
 	case saveReceipt:
 		return r.confirmReceipt(d)
@@ -241,6 +245,9 @@ func (r request) privateAction(data string) error {
 		r.clear()
 		return r.eventAction("open", d.eventID)
 	default:
+		if a.kind >= 100 {
+			return r.receiptAction(d, a)
+		}
 		return r.stale()
 	}
 }
@@ -280,21 +287,6 @@ func (r request) show(d *dialogue, text string, rows ...[]telegram.Button) error
 	return nil
 }
 
-func (r request) say(text string, rows ...[]telegram.Button) error {
-	// Generated IDs fit; also guard IDs supplied by other repositories.
-	keyboard := rows[:0]
-	for _, row := range rows {
-		row = slices.DeleteFunc(row, func(b telegram.Button) bool { return len(b.Data) == 0 || len(b.Data) > 64 })
-		if len(row) != 0 {
-			keyboard = append(keyboard, row)
-		}
-	}
-	if r.tg.Send(r.ctx, r.u.UserID, text, keyboard) != nil {
-		return errSend
-	}
-	return nil
-}
-
 func (r request) storageError() error {
 	return errors.Join(errStorage, r.say(r.m.storageError, r.homeButton()))
 }
@@ -305,14 +297,11 @@ func (r request) writeFailure(err error, id, invalid string) error {
 		r.clear()
 		return r.denied()
 	case errors.Is(err, errInput):
-		return r.say(invalid, r.backButton(id))
+		return r.sayNew(invalid, r.backButton(id))
 	default:
 		return r.storageError()
 	}
 }
-
-func (r request) denied() error { return r.say(r.m.denied, r.homeButton()) }
-func (r request) stale() error  { return r.say(r.m.stale) }
 
 func button(label, data string) []telegram.Button {
 	return []telegram.Button{{Text: label, Data: data}}

@@ -1,0 +1,162 @@
+package app
+
+import (
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/Joskmo/expense-splitter-bot/internal/domain"
+	"github.com/Joskmo/expense-splitter-bot/internal/telegram"
+)
+
+type expenseLabels struct {
+	amountPrompt, commentPrompt, editAmount, saved string
+	historyPage                                    string
+	personalTransfers, noPersonal, otherTransfers  string
+}
+
+var expenseEN = expenseLabels{
+	amountPrompt:      "Send the amount in %s. To save it in one message, add a comment: %s food.",
+	commentPrompt:     "Amount: %s\nSend a comment (1–160 characters) to save this expense.",
+	editAmount:        "Edit amount",
+	saved:             "Saved: %s — %s %s · your share: %s",
+	historyPage:       "Page %d of %d",
+	personalTransfers: "Your transfers",
+	noPersonal:        "No transfers for you.",
+	otherTransfers:    "Other transfers",
+}
+
+var expenseRU = expenseLabels{
+	amountPrompt:      "Отправьте сумму в %s. Чтобы сохранить расход одним сообщением, добавьте комментарий: %s еда.",
+	commentPrompt:     "Сумма: %s\nЧтобы сохранить расход, отправьте комментарий (1–160 символов).",
+	editAmount:        "Изменить сумму",
+	saved:             "Сохранено: %s — %s %s · ваша доля: %s",
+	historyPage:       "Страница %d из %d",
+	personalTransfers: "Ваши переводы",
+	noPersonal:        "У вас нет переводов.",
+	otherTransfers:    "Остальные переводы",
+}
+
+func (r request) expenseLabels() *expenseLabels {
+	if r.m == &ru {
+		return &expenseRU
+	}
+	return &expenseEN
+}
+
+func (r request) spendPrompt(code string) string {
+	return fmt.Sprintf(r.expenseLabels().amountPrompt, code, domain.FormatMoney(1234, code))
+}
+
+func (r request) askExpenseComment(d *dialogue) error {
+	labels := r.expenseLabels()
+	return r.show(d, fmt.Sprintf(labels.commentPrompt, money(d.amount, d.currency)),
+		eventButton(labels.editAmount, "spend", d.eventID), r.backButton(d.eventID))
+}
+
+func (r request) expenseSaved(x domain.Expense, code string) string {
+	return fmt.Sprintf(r.expenseLabels().saved, line(x.Comment),
+		domain.FormatMoney(x.Amount, code), code, domain.FormatMoney(x.Shares[x.Payer], code))
+}
+
+func (r request) historyPage(e *domain.Event, page int) error {
+	const historyPageSize = 5
+	count := len(e.Expenses)
+	lastPage := max(0, count-1) / historyPageSize
+	if page < 0 || page > lastPage {
+		return r.stale()
+	}
+
+	var text strings.Builder
+	code := e.CurrencyCode()
+	fmt.Fprintf(&text, "%s (%s)\n", r.m.history, code)
+	if count == 0 {
+		text.WriteString(r.m.noExpenses)
+		return r.show(nil, text.String(), eventButton(r.m.spend, "spend", e.ID), r.backButton(e.ID))
+	}
+	if lastPage > 0 {
+		fmt.Fprintf(&text, r.expenseLabels().historyPage, page+1, lastPage+1)
+		text.WriteString("\n\n")
+	}
+	end := count - page*historyPageSize
+	start := max(0, end-historyPageSize)
+	for i := end - 1; i >= start; i-- {
+		x := e.Expenses[i]
+		fmt.Fprintf(&text, "%s — %s: %s\n", memberName(e, x.Payer), money(x.Amount, code), line(x.Comment))
+	}
+
+	var nav []telegram.Button
+	if page > 0 {
+		nav = append(nav, telegram.Button{Text: r.m.prev, Data: fmt.Sprintf("history:%s:%d", e.ID, page-1)})
+	}
+	if page < lastPage {
+		nav = append(nav, telegram.Button{Text: r.m.next, Data: fmt.Sprintf("history:%s:%d", e.ID, page+1)})
+	}
+	return r.show(nil, text.String(), nav, r.backButton(e.ID))
+}
+
+func (r request) balance(e *domain.Event) error {
+	code := e.CurrencyCode()
+	header := fmt.Sprintf("%s (%s)\n", r.m.balance, code)
+	transfers := e.Transfers()
+	if len(transfers) == 0 {
+		return r.show(nil, header+r.m.noTransfers, r.backButton(e.ID))
+	}
+
+	var text strings.Builder
+	text.WriteString(header)
+	viewer, _ := e.MemberFor(r.u.UserID)
+	labels := r.expenseLabels()
+	text.WriteString("\n" + labels.personalTransfers + "\n")
+	personal := 0
+	for _, transfer := range transfers {
+		if transfer.From == viewer.ID || transfer.To == viewer.ID {
+			fmt.Fprintf(&text, r.m.transfer, memberName(e, transfer.From), memberName(e, transfer.To), money(transfer.Amount, code))
+			personal++
+		}
+	}
+	if personal == 0 {
+		text.WriteString(labels.noPersonal + "\n")
+	}
+	if personal < len(transfers) {
+		text.WriteString("\n" + labels.otherTransfers + "\n")
+		for _, transfer := range transfers {
+			if transfer.From != viewer.ID && transfer.To != viewer.ID {
+				fmt.Fprintf(&text, r.m.transfer, memberName(e, transfer.From), memberName(e, transfer.To), money(transfer.Amount, code))
+			}
+		}
+	}
+	return r.showBalance(e.ID, text.String())
+}
+
+func (r request) showBalance(id, text string) error {
+	// Use a conservative byte budget, breaking only between complete transfer lines.
+	const limit = 4000
+	if len(text) <= limit {
+		return r.show(nil, text, r.backButton(id))
+	}
+	cut := balanceMessageEnd(text, limit)
+	if err := r.show(nil, text[:cut]); err != nil {
+		return err
+	}
+	text = text[cut:]
+	for len(text) > limit {
+		cut = balanceMessageEnd(text, limit)
+		if err := r.sayNew(text[:cut]); err != nil {
+			return err
+		}
+		text = text[cut:]
+	}
+	return r.sayNew(text, r.backButton(id))
+}
+
+func balanceMessageEnd(text string, limit int) int {
+	if end := strings.LastIndexByte(text[:limit], '\n'); end >= 0 {
+		return end + 1
+	}
+	// Legacy data may contain an overlong line. Don't split a UTF-8 rune.
+	for !utf8.RuneStart(text[limit]) {
+		limit--
+	}
+	return limit
+}

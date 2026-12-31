@@ -6,7 +6,7 @@ Split expenses in private Telegram chats. Each event has its own currency, guest
 
 ## Run with Docker Compose
 
-Copy `.env.example` to `.env` if you do not already have one. Set `TG_BOT_API_KEY` from BotFather and `CHATGPT_API_KEY` for OpenAI receipt recognition. Manual expenses and itemized QR codes work without an OpenAI key. `OPENAI_MODEL` defaults to `gpt-4.1-mini`; use a model supporting images and structured outputs. Never commit `.env` or publish expanded Compose configuration.
+Copy `.env.example` to `.env` if you do not already have one. Set `TG_BOT_API_KEY` from BotFather and `CHATGPT_API_KEY` for OpenAI receipt recognition. Manual expenses and itemized QR codes work without an OpenAI key. `OPENAI_MODEL` defaults to `gpt-6.2-sol`; use a model supporting images and structured outputs. Never commit `.env` or publish expanded Compose configuration.
 
 ```sh
 docker compose up -d --build bot
@@ -16,13 +16,17 @@ docker compose logs --tail 20 bot
 
 Open the bot shown in the logs and send `/start`. Run one polling instance per bot token, with no webhook. No inbound port is required. If the default subnet overlaps another network, set `BOT_SUBNET` to an unused subnet.
 
+## Getting around
+
+`/menu` shows up to three recent events. `/events` lists all of them. Tap one to see group spending, what you paid, your share and what you owe or should get back. Your own transfers appear first. History starts with the latest expenses. Most taps update the same message; invitation links stay in the chat. Open Participants and select a name for member actions. Event settings control currency and invite expiry, while `/settings` changes your personal language.
+
 ## Split a trip
 
 1. Create a new event. The initial currency comes from the region in the organizer’s Telegram language tag, or the likely region for that language. The fallback is USD. Check the currency displayed on the event screen: the owner can change it with a three-letter ISO 4217 code **before the first expense**. Changing the interface language does not change the currency. Older events with no currency field retain RUB.
 2. Invite each friend by name. Send their one-time link privately. The first eligible user to redeem it takes that seat. New links last seven days by default, configurable from 1 to 365 days. Reissuing a link invalidates the previous one. Invited friends count in splits immediately, even before joining. Expiration does not remove a seat.
 3. For a guest without Telegram, select the person responsible for their share. For example, if you pay `90 dinner` in a EUR event with one friend and their guest, the friend owes you 60 EUR. Removing a payer also removes their guests from future splits. Past shares are never recalculated.
-4. Enter what you paid as an amount and a required comment. Both `.` and `,` mean a decimal separator, never a thousands separator. Precision follows the currency: `1200 taxi` for JPY, `12.50 lunch` for USD, `4.275 coffee` for KWD. Amounts are stored in integer minor units. Leftover units go to the earliest active seats in join-list order.
-5. Alternatively, send the whole receipt, preferably as an uncompressed file. Review items and totals, then exclude personal purchases by sending their row numbers, e.g. `2, 4`. A new list replaces the old one; `0` restores everything. Confirm to save or use `/cancel` to discard. Check expense history and balances to see who should pay whom.
+4. Enter what you paid as an amount and a required comment. You can also send the amount first, edit it and then send the comment. Both `.` and `,` mean a decimal separator, never a thousands separator. Precision follows the currency: `1200 taxi` for JPY, `12.50 lunch` for USD, `4.275 coffee` for KWD. Amounts are stored in integer minor units. Leftover units go to the earliest active seats in join-list order.
+5. Alternatively, send the whole receipt, preferably as an uncompressed file. Tap an item to exclude it or tap again to restore it. Each page shows five items with a running total for the whole receipt. You can still send row numbers, e.g. `2, 4`. A new list replaces the old one; `0` restores everything. Confirm to save or use `/cancel` to discard. Check expense history and balances to see who should pay whom.
 
 Use `/settings` to choose English, Russian or automatic language selection. The automatic setting selects Russian for `ru` and English otherwise.
 

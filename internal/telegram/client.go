@@ -64,11 +64,7 @@ func (c *Client) Username(ctx context.Context) (string, error) {
 
 func (c *Client) Send(ctx context.Context, uid int64, text string, rows [][]Button) error {
 	send := func(chunk string, keyboard [][]Button) error {
-		params := map[string]any{
-			"chat_id":              uid,
-			"text":                 chunk,
-			"link_preview_options": map[string]bool{"is_disabled": true},
-		}
+		params := messageParams(uid, chunk)
 		if len(keyboard) != 0 {
 			params["reply_markup"] = map[string][][]Button{"inline_keyboard": keyboard}
 		}
@@ -87,6 +83,14 @@ func (c *Client) Send(ctx context.Context, uid int64, text string, rows [][]Butt
 		units += n
 	}
 	return send(text[start:], rows)
+}
+
+func messageParams(uid int64, text string) map[string]any {
+	return map[string]any{
+		"chat_id":              uid,
+		"text":                 text,
+		"link_preview_options": map[string]bool{"is_disabled": true},
+	}
 }
 
 func (c *Client) Answer(ctx context.Context, callbackID string) error {
@@ -176,7 +180,8 @@ func (c *Client) request(ctx context.Context, operation, path string, payload []
 		return nil, safeRequestError(operation, "request failed", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+	inspectEditError := operation == "editMessageText" && resp.StatusCode == http.StatusBadRequest
+	if !inspectEditError && (resp.StatusCode < 200 || resp.StatusCode >= 300) {
 		return nil, fmt.Errorf("telegram %s: HTTP status %d", operation, resp.StatusCode)
 	}
 	if resp.ContentLength > limit {
@@ -188,6 +193,12 @@ func (c *Client) request(ctx context.Context, operation, path string, payload []
 	}
 	if int64(len(body)) > limit {
 		return nil, fmt.Errorf("telegram %s: response exceeds size limit", operation)
+	}
+	if inspectEditError {
+		if isEditNotModified(body) {
+			return nil, errEditNotModified
+		}
+		return nil, fmt.Errorf("telegram %s: HTTP status %d", operation, resp.StatusCode)
 	}
 	return body, nil
 }

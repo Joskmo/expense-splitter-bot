@@ -3,6 +3,7 @@ package app_test
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 	"github.com/Joskmo/expense-splitter-bot/internal/telegram"
@@ -12,11 +13,15 @@ func TestContractScanPrompt(t *testing.T) {
 	for _, tc := range []struct {
 		language      string
 		currencyLabel string
+		promptCues    []string
+		fallback      string
 		disclosures   []string
 	}{
 		{
 			language:      "en-US",
 			currencyLabel: "Event currency (ISO): ",
+			promptCues:    []string{"photo", "file", "png", "jpeg", "qr", "local", "openai", "manual"},
+			fallback:      `fallback|only if|only when|only as a backup|otherwise`,
 			disclosures: []string{
 				"whole receipt as a photo or a PNG/JPEG file",
 				"first reads the QR code locally",
@@ -30,6 +35,8 @@ func TestContractScanPrompt(t *testing.T) {
 		{
 			language:      "ru-RU",
 			currencyLabel: "Валюта события (ISO): ",
+			promptCues:    []string{"фото", "файл", "png", "jpeg", "qr", "локальн", "openai", "вручную"},
+			fallback:      `только если|только при|если .+ не |иначе|резерв`,
 			disclosures: []string{
 				"чек целиком: фото или файл PNG/JPEG",
 				"сначала бот считывает QR-код локально",
@@ -50,12 +57,35 @@ func TestContractScanPrompt(t *testing.T) {
 				}
 
 				prompt := h.step(telegram.Update{UserID: contractOwner, Language: tc.language, Data: "scan:" + id})
-				prompt.contains(t, tc.currencyLabel+code)
-				prompt.contains(t, tc.disclosures...)
+				if n := utf8.RuneCountInString(prompt.text); n >= 275 {
+					t.Errorf("scan prompt has %d runes; want fewer than 275", n)
+				}
+				prompt.contains(t, code)
+				short := strings.ToLower(prompt.text)
+				for _, cue := range tc.promptCues {
+					if !strings.Contains(short, cue) {
+						t.Errorf("short scan prompt misses %q: %q", cue, prompt.text)
+					}
+				}
+				assertUXText(t, short, `(?s)qr.*openai`, "QR before OpenAI")
+				assertUXText(t, short, tc.fallback, "fallback condition for OpenAI")
 				prompt.button(t, "spend:"+id)
 				if strings.Contains(prompt.text, "%!") {
 					t.Errorf("scan prompt contains a formatting error: %q", prompt.text)
 				}
+
+				privacy := prompt.button(t, "privacy:"+id)
+				details := h.step(telegram.Update{UserID: contractOwner, Language: tc.language, Data: privacy.Data})
+				details.contains(t, "proverkacheka.com")
+				combined := contractReply{text: prompt.text + "\n" + details.text}
+				combined.contains(t, tc.currencyLabel+code)
+				combined.contains(t, tc.disclosures...)
+				if strings.Contains(details.text, "%!") {
+					t.Errorf("scan privacy details contain a formatting error: %q", details.text)
+				}
+				back := details.button(t, "scan:"+id)
+				returned := h.step(telegram.Update{UserID: contractOwner, Language: tc.language, Data: back.Data})
+				returned.button(t, "privacy:"+id)
 			})
 		}
 	}

@@ -3,23 +3,28 @@ package app
 import "strings"
 
 type messages struct {
-	home, homeLabel, newEvent, events, settings, useMenu, noEvents   string
-	languagePrompt, russian, english, auto                           string
-	back, prev, next, cancel, denied, stale, storageError            string
-	askTitle, owner, ownerTag                                        string
-	invite, manual, people, ttl, spend, scan, balance, history       string
-	eventCurrency, changeCurrency, askCurrency, badCurrency          string
-	currencyLocked, currencyChanged                                  string
-	askInvite, askTTL, badTTL, ttlSet, inviteLink, badInvite, joined string
-	chooseSponsor, askManual, addedPerson, badName                   string
-	pendingTag, sponsorTag, removedTag, reissue, removePerson        string
-	kickWarning, confirmKick, kicked                                 string
-	askSpend, badExpense, savedExpense, alreadySaved                 string
-	noExpenses, noTransfers, transfer                                string
-	askPhoto, scanQuota, scanUnreadable, scanUnavailable             string
-	scanCurrencyMismatch, scanUnsupportedCurrency                    string
-	excludedTag, receiptTotals, askExclusions, badExclusions         string
-	emptyReceipt, confirmReceipt, receiptComment                     string
+	home, homeLabel, newEvent, events, settings, useMenu, noEvents     string
+	recentEvents, homeEmpty                                            string
+	languagePrompt, russian, english, auto                             string
+	back, prev, next, cancel, denied, stale, storageError              string
+	askTitle, owner, ownerTag                                          string
+	invite, manual, people, ttl, spend, scan, balance, history         string
+	eventCurrency, changeCurrency, askCurrency, badCurrency            string
+	currencyLocked, currencyChanged                                    string
+	shortExpense, shortHistory, shortPeople, inviteHint, eventSettings string
+	activeParticipants, totalSpent, viewerPaid, viewerShare            string
+	viewerIsOwed, viewerOwes, viewerSettled, linkDay, linkDays         string
+	askInvite, askTTL, badTTL, ttlSet, inviteLink, badInvite, joined   string
+	chooseSponsor, askManual, addedPerson, badName                     string
+	pendingTag, sponsorTag, removedTag, reissue, removePerson          string
+	kickWarning, confirmKick, kicked                                   string
+	askSpend, badExpense, savedExpense, alreadySaved                   string
+	noExpenses, noTransfers, transfer                                  string
+	askPhoto, scanQuota, scanUnreadable, scanUnavailable               string
+	receiptPrivacy, photoDisclosure, backToScan                        string
+	scanCurrencyMismatch, scanUnsupportedCurrency                      string
+	excludedTag, receiptTotals, askExclusions, badExclusions           string
+	emptyReceipt, confirmReceipt, receiptComment                       string
 }
 
 func localized(override, telegramLanguage string) *messages {
@@ -33,13 +38,15 @@ func localized(override, telegramLanguage string) *messages {
 }
 
 var en = messages{
-	home:            "Split expenses with your group. Choose an action:",
+	home:            "Split expenses",
 	homeLabel:       "Home",
 	newEvent:        "New event",
 	events:          "My events",
 	settings:        "Settings",
 	useMenu:         "Use the menu to choose what to do next.",
 	noEvents:        "You don't have any events yet.",
+	recentEvents:    "Recent events",
+	homeEmpty:       "No events yet. Create one to start splitting expenses, or open an invite link.",
 	languagePrompt:  "Choose your language. Auto uses your Telegram language.",
 	russian:         "Русский",
 	english:         "English",
@@ -59,7 +66,7 @@ var en = messages{
 	people:          "Participants",
 	ttl:             "Invite expiry",
 	spend:           "Enter expense manually",
-	scan:            "Scan a receipt",
+	scan:            "Receipt",
 	balance:         "Balance",
 	history:         "Expense history",
 	askInvite:       "Send the name of the person you want to invite (1–48 characters). They'll be included in expense splits as soon as the link is created, even before they join.",
@@ -88,7 +95,10 @@ var en = messages{
 	noExpenses:      "There are no expenses yet.",
 	noTransfers:     "No payments are needed.",
 	transfer:        "%s pays %s: %s\n",
-	askPhoto:        "Send the whole receipt as a photo or a PNG/JPEG file. Keep the QR code visible if there is one. Event currency (ISO): %s.\n\nThe bot first reads the QR code locally. If fiscal lookup is enabled, the bot may send only the fiscal data from the QR code to proverkacheka.com, and only for RUB receipts. The photo goes to OpenAI only if the bot can't get the list of items from the QR code or fiscal lookup.\n\nIf you'd rather not share the receipt, you can enter the expense manually instead.",
+	askPhoto:        "Event currency (ISO): %s.\nSend the whole receipt as a photo or PNG/JPEG file. Keep any QR code visible.\n\nThe bot reads the QR locally first (optional RUB lookup). It sends the photo to OpenAI only if it can't get the items. You can enter the expense manually.",
+	receiptPrivacy:  "Receipt privacy",
+	photoDisclosure: "Send the whole receipt as a photo or a PNG/JPEG file. Keep the QR code visible if there is one. Event currency (ISO): %s.\n\nThe bot first reads the QR code locally. If fiscal lookup is enabled, the bot may send only the fiscal data from the QR code to proverkacheka.com, and only for RUB receipts. The photo goes to OpenAI only if the bot can't get the list of items from the QR code or fiscal lookup.\n\nIf you'd rather not share the receipt, you can enter the expense manually instead.",
+	backToScan:      "Back to scan",
 	scanQuota:       "Receipt scanning is paused because the OpenAI quota or billing budget was reached. You can enter the expense manually.",
 	scanUnreadable:  "Couldn't read the receipt. Try a higher-quality photo: keep the whole receipt in focus and use good lighting. You can also enter the expense manually.",
 	scanUnavailable: "Receipt scanning is temporarily unavailable. Try again later or enter the expense manually.",
@@ -101,6 +111,20 @@ var en = messages{
 	receiptComment:  "Receipt",
 
 	eventCurrency:           "Currency: %s",
+	shortExpense:            "Expense",
+	shortHistory:            "History",
+	shortPeople:             "People",
+	inviteHint:              "Invite someone to split expenses with you.",
+	eventSettings:           "Event settings",
+	activeParticipants:      "Participants: %d",
+	totalSpent:              "Total spent: %s",
+	viewerPaid:              "You paid: %s",
+	viewerShare:             "Your share: %s",
+	viewerIsOwed:            "You are owed %s",
+	viewerOwes:              "You owe %s",
+	viewerSettled:           "Nothing owed",
+	linkDay:                 "New invite links: %d day",
+	linkDays:                "New invite links: %d days",
 	changeCurrency:          "Change currency",
 	askCurrency:             "Current currency: %s. Send a three-letter ISO currency code, for example USD, EUR or JPY.",
 	badCurrency:             "Currency not changed. Send a valid three-letter ISO code, for example USD, EUR or JPY.",
@@ -111,13 +135,15 @@ var en = messages{
 }
 
 var ru = messages{
-	home:            "Разделяйте расходы с участниками. Выберите действие:",
+	home:            "Совместные расходы",
 	homeLabel:       "Главное меню",
 	newEvent:        "Новое событие",
 	events:          "Мои события",
 	settings:        "Настройки",
 	useMenu:         "Выберите следующее действие в меню.",
 	noEvents:        "У вас пока нет событий.",
+	recentEvents:    "Недавние события",
+	homeEmpty:       "Событий пока нет. Создайте событие или откройте ссылку-приглашение.",
 	languagePrompt:  "Выберите язык. Режим «Авто» использует язык Telegram.",
 	russian:         "Русский",
 	english:         "English",
@@ -137,7 +163,7 @@ var ru = messages{
 	people:          "Участники",
 	ttl:             "Срок действия приглашений",
 	spend:           "Ввести расход вручную",
-	scan:            "Распознать чек",
+	scan:            "Чек",
 	balance:         "Баланс",
 	history:         "История расходов",
 	askInvite:       "Отправьте имя того, кого хотите пригласить (1–48 символов). Как только ссылка будет создана, участник будет учитываться при делении расходов, даже если ещё не присоединился.",
@@ -166,7 +192,10 @@ var ru = messages{
 	noExpenses:      "Расходов пока нет.",
 	noTransfers:     "Переводить деньги не нужно.",
 	transfer:        "%s → %s: %s\n",
-	askPhoto:        "Отправьте чек целиком: фото или файл PNG/JPEG. Если на чеке есть QR-код, убедитесь, что он виден. Валюта события (ISO): %s.\n\nСначала бот считывает QR-код локально. Если включена проверка чеков, бот может отправить на proverkacheka.com только фискальные данные из QR-кода и только для чеков в RUB. Фото отправляется в OpenAI, только если не удалось получить список позиций из QR-кода или через сервис проверки.\n\nЕсли не хотите отправлять чек, можно ввести расход вручную.",
+	askPhoto:        "Валюта события (ISO): %s.\nПришлите чек целиком: фото или файл PNG/JPEG. Не обрезайте QR-код, если он есть.\n\nСначала бот читает QR-код локально (для RUB возможна проверка). Фото попадёт в OpenAI, только если не найдены позиции. Расход можно ввести вручную.",
+	receiptPrivacy:  "Данные чека",
+	photoDisclosure: "Отправьте чек целиком: фото или файл PNG/JPEG. Если на чеке есть QR-код, убедитесь, что он виден. Валюта события (ISO): %s.\n\nСначала бот считывает QR-код локально. Если включена проверка чеков, бот может отправить на proverkacheka.com только фискальные данные из QR-кода и только для чеков в RUB. Фото отправляется в OpenAI, только если не удалось получить список позиций из QR-кода или через сервис проверки.\n\nЕсли не хотите отправлять чек, можно ввести расход вручную.",
+	backToScan:      "К отправке чека",
 	scanQuota:       "Распознавание чеков приостановлено: исчерпана квота или бюджет OpenAI. Расход можно ввести вручную.",
 	scanUnreadable:  "Не удалось прочитать чек. Попробуйте сделать фото лучшего качества: снимите чек целиком при хорошем освещении и проверьте резкость. Можно также ввести расход вручную.",
 	scanUnavailable: "Распознавание чеков временно недоступно. Попробуйте позже или введите расход вручную.",
@@ -179,6 +208,20 @@ var ru = messages{
 	receiptComment:  "Чек",
 
 	eventCurrency:           "Валюта: %s",
+	shortExpense:            "Расход",
+	shortHistory:            "История",
+	shortPeople:             "Участники",
+	inviteHint:              "Пригласите тех, с кем хотите разделить расходы.",
+	eventSettings:           "Настройки события",
+	activeParticipants:      "Участники: %d",
+	totalSpent:              "Всего расходов: %s",
+	viewerPaid:              "Вы оплатили: %s",
+	viewerShare:             "Ваша доля: %s",
+	viewerIsOwed:            "Вам должны %s",
+	viewerOwes:              "Вы должны %s",
+	viewerSettled:           "Долгов нет",
+	linkDay:                 "Срок новых ссылок: %d дн.",
+	linkDays:                "Срок новых ссылок: %d дн.",
 	changeCurrency:          "Изменить валюту",
 	askCurrency:             "Текущая валюта: %s. Отправьте трёхбуквенный код ISO, например USD, EUR или JPY.",
 	badCurrency:             "Валюта не изменена. Отправьте действительный трёхбуквенный код ISO, например USD, EUR или JPY.",

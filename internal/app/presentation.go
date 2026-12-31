@@ -1,0 +1,68 @@
+package app
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/Joskmo/expense-splitter-bot/internal/telegram"
+)
+
+type messageEditor interface {
+	Edit(context.Context, int64, int64, string, [][]telegram.Button) error
+}
+
+type progressSender interface {
+	Progress(context.Context, int64, string) (int64, error)
+}
+
+func (r request) say(text string, rows ...[]telegram.Button) error {
+	// Generated IDs fit; also guard IDs supplied by other repositories.
+	keyboard := rows[:0]
+	for _, row := range rows {
+		row = slices.DeleteFunc(row, func(b telegram.Button) bool { return len(b.Data) == 0 || len(b.Data) > 64 })
+		if len(row) != 0 {
+			keyboard = append(keyboard, row)
+		}
+	}
+	if r.editMessageID > 0 && !strings.Contains(text, "?start=") {
+		if editor, ok := r.tg.(messageEditor); ok && editor.Edit(r.ctx, r.u.UserID, r.editMessageID, text, keyboard) == nil {
+			return nil
+		}
+	}
+	if r.tg.Send(r.ctx, r.u.UserID, text, keyboard) != nil {
+		return errSend
+	}
+	return nil
+}
+
+func (r request) sayNew(text string, rows ...[]telegram.Button) error {
+	r.editMessageID = 0
+	return r.say(text, rows...)
+}
+
+func (r request) denied() error { return r.sayNew(r.m.denied, r.homeButton()) }
+func (r request) stale() error  { return r.sayNew(r.m.stale, r.homeButton()) }
+
+func (r request) photoHelp() error {
+	text := "Choose an event, then tap “" + r.m.scan + "” and send your photo."
+	if r.m == &ru {
+		text = "Выберите событие, затем нажмите «" + r.m.scan + "» и отправьте фото."
+	}
+	return r.say(text, button(r.m.events, "events"))
+}
+
+func (r request) withScanProgress() request {
+	progress, ok := r.tg.(progressSender)
+	if !ok {
+		return r
+	}
+	text := "Reading the receipt…"
+	if r.m == &ru {
+		text = "Читаю чек…"
+	}
+	if id, err := progress.Progress(r.ctx, r.u.UserID, text); err == nil && id > 0 {
+		r.editMessageID = id
+	}
+	return r
+}

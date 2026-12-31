@@ -1,11 +1,15 @@
 package telegram
 
-import "context"
+import (
+	"context"
+	"strings"
+)
 
 // Update retains the Telegram ID even when there is no supported private input.
 type Update struct {
 	ID, UserID                                      int64
 	Name, Language, Text, PhotoID, CallbackID, Data string
+	MessageID                                       int64 // Editable callback origin; zero otherwise.
 }
 
 type user struct {
@@ -60,7 +64,10 @@ type wireUpdate struct {
 		From    user   `json:"from"`
 		Data    string `json:"data"`
 		Message struct {
-			Chat chat `json:"chat"`
+			Chat chat   `json:"chat"`
+			ID   int64  `json:"message_id"`
+			Date int64  `json:"date"`
+			Text string `json:"text"`
 		} `json:"message"`
 	} `json:"callback_query"`
 }
@@ -79,6 +86,9 @@ func (w wireUpdate) update() Update {
 	} else if q := w.Callback; q != nil && q.Message.Chat.isPrivateFor(q.From) && q.ID != "" && q.Data != "" {
 		u.UserID, u.Name, u.Language = q.From.ID, q.From.Name, q.From.Language
 		u.CallbackID, u.Data = q.ID, q.Data
+		if m := q.Message; m.ID > 0 && m.Date > 0 && m.Text != "" && !strings.Contains(m.Text, "?start=") {
+			u.MessageID = m.ID
+		}
 	}
 	return u
 }
