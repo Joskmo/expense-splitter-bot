@@ -17,6 +17,7 @@ type Event struct {
 	ID, Title string
 	Owner     int64
 	Days      int
+	Currency  string
 	Members   []Member
 	Expenses  []Expense
 }
@@ -68,6 +69,29 @@ func (e *Event) SetDays(actor int64, days int) error {
 		return errors.New("invite lifetime must be 1–365 days")
 	}
 	e.Days = days
+	return nil
+}
+
+// CurrencyCode returns RUB for legacy events with no stored currency.
+func (e *Event) CurrencyCode() string {
+	if e.Currency == "" {
+		return legacyCurrency
+	}
+	return e.Currency
+}
+
+func (e *Event) SetCurrency(actor int64, code string) error {
+	if !e.isOwner(actor) {
+		return errNotOwner
+	}
+	if len(e.Expenses) != 0 {
+		return errors.New("currency cannot be changed after recording expenses")
+	}
+	code = strings.ToUpper(strings.TrimSpace(code))
+	if _, err := CurrencyScale(code); err != nil {
+		return err
+	}
+	e.Currency = code
 	return nil
 }
 
