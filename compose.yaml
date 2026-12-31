@@ -1,0 +1,36 @@
+services:
+  bot:
+    build: .
+    restart: unless-stopped
+    environment:
+      TG_BOT_API_KEY: ${TG_BOT_API_KEY:-}
+      CHATGPT_API_KEY: ${CHATGPT_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1-mini}
+      DB_PATH: /data/events.db
+    volumes:
+      - events:/data
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+  test:
+    profiles: [tools]
+    image: golang:1.26-bookworm
+    working_dir: /src
+    volumes:
+      - ./go.mod:/src/go.mod
+      - ./go.sum:/src/go.sum
+      - ./internal:/src/internal
+      - ./cmd:/src/cmd
+      - modules:/go/pkg/mod
+      - cache:/root/.cache/go-build
+    command: [go, test, -race, -cover, ./...]
+volumes:
+  events:
+  modules:
+  cache:
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${BOT_SUBNET:-10.253.247.0/28}
