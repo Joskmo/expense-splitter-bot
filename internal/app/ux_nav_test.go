@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Joskmo/expense-splitter-bot/internal/app"
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 	"github.com/Joskmo/expense-splitter-bot/internal/telegram"
 )
@@ -46,7 +45,7 @@ func TestUXEventDashboardShowsPersonalBalance(t *testing.T) {
 	})
 
 	wire := &uxNavWire{contractWire: &h.wire, send: h.wire.Send}
-	h.bot = app.New(h.db, wire, &h.scan, contractUsername)
+	h.bot = newTestBot(h.db, wire, &h.scan, contractUsername)
 	dashboard := h.click(contractOwner, "open:"+id)
 	dashboard.contains(t, "Weekend Picnic", "RUB")
 	assertUXText(t, dashboard.text, `(?i)(\b2\b[^\n]*(participants|people|members|seats)|(participants|people|members|seats)[^\n]*\b2\b)`, "two active seats")

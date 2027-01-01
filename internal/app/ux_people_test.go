@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Joskmo/expense-splitter-bot/internal/app"
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 	"github.com/Joskmo/expense-splitter-bot/internal/telegram"
 )
@@ -161,7 +160,7 @@ func TestPeopleUXInviteAnotherStartsAnotherInvite(t *testing.T) {
 	h := newContractHarness(t)
 	id := h.seed()
 	wire := &peopleUXInviteWire{contractWire: &h.wire, forward: h.wire.Send}
-	h.bot = app.New(h.db, wire, &h.scan, contractUsername)
+	h.bot = newTestBot(h.db, wire, &h.scan, contractUsername)
 
 	checkInvite := func(name string) string {
 		t.Helper()

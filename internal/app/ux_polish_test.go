@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Joskmo/expense-splitter-bot/internal/app"
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 )
 
@@ -86,7 +85,7 @@ func TestUXPolishReceiptPreview(t *testing.T) {
 			id := h.seed()
 			h.scan.items = receiptUXItems
 			wire := &uxNavWire{contractWire: &h.wire, send: h.wire.Send}
-			h.bot = app.New(h.db, wire, &h.scan, contractUsername)
+			h.bot = newTestBot(h.db, wire, &h.scan, contractUsername)
 			h.click(contractOwner, "lang:"+tc.language)
 			h.click(contractOwner, "scan:"+id)
 			first := h.photo("polish-receipt")

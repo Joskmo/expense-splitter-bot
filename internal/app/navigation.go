@@ -28,6 +28,13 @@ func (r request) home() error {
 		{Text: "📂 " + r.m.events, Data: "events"},
 		{Text: "⚙️ " + r.m.settings, Data: "settings"},
 	})
+	if r.isAdmin() {
+		label := "Admin"
+		if r.m == &ru {
+			label = "Администрирование"
+		}
+		rows = append(rows, button(label, "admin"))
+	}
 	return r.show(nil, text, rows...)
 }
 

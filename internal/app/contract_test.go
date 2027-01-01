@@ -399,7 +399,7 @@ func (h *contractHarness) reopen() {
 		h.t.Fatal(err)
 	}
 	h.db = db
-	h.bot = app.New(db, &h.wire, &h.scan, contractUsername)
+	h.bot = newTestBot(db, &h.wire, &h.scan, contractUsername)
 }
 
 func (h *contractHarness) seed() string {

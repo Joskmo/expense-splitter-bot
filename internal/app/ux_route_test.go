@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Joskmo/expense-splitter-bot/internal/app"
 	"github.com/Joskmo/expense-splitter-bot/internal/telegram"
 )
 
@@ -87,7 +86,7 @@ func TestUXRouteOpensEventInPlaceWithSendFallback(t *testing.T) {
 			h := newContractHarness(t)
 			id := h.seed()
 			wire := &uxRouteWire{contractWire: &h.wire, deliver: h.wire.Send, editErr: tc.err}
-			h.bot = app.New(h.db, wire, &h.scan, contractUsername)
+			h.bot = newTestBot(h.db, wire, &h.scan, contractUsername)
 
 			reply := h.step(telegram.Update{UserID: contractOwner, MessageID: tc.msgID, Data: "open:" + id})
 			wire.requireCalls(t, tc.want...)
@@ -105,7 +104,7 @@ func TestUXRouteStaleEventOffersHomeWithoutEditing(t *testing.T) {
 
 	h := newContractHarness(t)
 	wire := &uxRouteWire{contractWire: &h.wire, deliver: h.wire.Send}
-	h.bot = app.New(h.db, wire, &h.scan, contractUsername)
+	h.bot = newTestBot(h.db, wire, &h.scan, contractUsername)
 
 	reply := h.step(telegram.Update{UserID: contractOwner, MessageID: 702, Data: staleOpen})
 	wire.requireCalls(t, uxRouteCall{method: "send", userID: contractOwner})
@@ -119,7 +118,7 @@ func TestUXRouteTextShortcutsSendNewScreens(t *testing.T) {
 	h := newContractHarness(t)
 	id := h.seed()
 	wire := &uxRouteWire{contractWire: &h.wire, deliver: h.wire.Send}
-	h.bot = app.New(h.db, wire, &h.scan, contractUsername)
+	h.bot = newTestBot(h.db, wire, &h.scan, contractUsername)
 
 	menu := h.step(telegram.Update{UserID: contractOwner, MessageID: 703, Text: "/menu"})
 	wire.requireCalls(t, uxRouteCall{method: "send", userID: contractOwner})
