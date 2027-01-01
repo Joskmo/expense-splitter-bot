@@ -14,7 +14,7 @@ docker compose ps
 docker compose logs --tail 20 bot
 ```
 
-Open the bot shown in the logs and send `/start`. Run one polling instance per bot token, with no webhook. No inbound port is required. If the default subnet overlaps another network, set `BOT_SUBNET` to an unused subnet.
+Open the bot shown in the logs and send `/start`. Run only one bot process, using long polling with no active webhook. No inbound port is required. If the default subnet overlaps another network, set `BOT_SUBNET` to an unused subnet.
 
 ## Telegram Mini App
 
@@ -24,7 +24,7 @@ Chat remains fully usable. Tap **Events in app** in `/menu` or **Event overview*
 2. Search for a product, keep e.g. five of six bottles and select just the people sharing that row. All untargeted rows split as one total across everyone. Sponsored shares go to the original sponsor. Edits use the original group; legacy receipts without a seat snapshot do not offer targeting.
 3. Tap **Review** to compare the full receipt total with the shared total for a new receipt, or the previously saved total with the new shared total for an existing receipt. Equal totals are shown once. The details scroll separately from the bottom action bar. Check the total and what others will see: only the payer sees excluded rows.
 
-For a new receipt in the app, start by choosing a PNG or JPEG up to 20 MiB from your device. The file is uploaded only when you tap **Send photo**. If needed, the app prepares a JPEG copy on your device to fit the 10 MiB and 16 megapixel upload limits without changing the original. If processing is unavailable, send the file in chat instead. You can also scan a QR code with Telegram’s camera where supported or expand the field to paste the QR contents manually. Neither QR option uses OCR. The app allows 5 photos per 10 minutes and 15 QR codes per minute per account, with at most two concurrent Mini App scans. These in-memory limits do not enforce a monthly spending cap.
+For a new receipt in the app, start by choosing a PNG or JPEG up to 20 MiB from your device. The file is uploaded only when you tap **Send photo**. If needed, the app prepares a JPEG copy on your device to fit the 10 MiB and 16 megapixel upload limits without changing the original. If processing is unavailable, send the file in chat instead. You can also scan a QR code with Telegram’s camera where supported or expand the field to paste the QR contents manually. Neither QR option uses OCR. The Mini App allows 5 photos per 10 minutes and 15 QR codes per minute per account. Chat and the Mini App share two concurrent scan slots. These in-memory limits do not enforce a monthly spending cap.
 
 After saving changes made directly in the Mini App, the bot tries to refresh the dashboard in place only if it is still the current chat card for that event and the bot has tracked it since startup. After a restart or if Telegram refuses the edit, saved changes are still there: reopen the event from `/events`.
 
@@ -114,9 +114,11 @@ The payer or organizer can open a receipt and select **Delete permanently**. Che
 
 ## Storage and testing
 
-[Mini App architecture and development (in Russian)](web/README.md).
+[Backend architecture (in Russian)](internal/README.md) · [Mini App architecture and development (in Russian)](web/README.md).
 
-SQLite lives in the `events` volume at `/data/events.db`. Stop the bot before backing up the whole `/data` directory, including any WAL files. Use `docker compose down` without `-v` to retain data. Unconfirmed drafts are in memory. Chat updates are sequential, so a long scan can delay other users. For public access, plan API spending limits and abuse controls before sharing the bot widely.
+SQLite lives in the `events` volume at `/data/events.db`. Stop the bot before backing up the whole `/data` directory, including any WAL files. Use `docker compose down` without `-v` to retain data. Dialogue state and unsaved drafts are lost on restart; reopen the event from `/events`. Chat updates run in order per user, so other users can continue while a receipt is being scanned. The Mini App may ask you to retry a conflicting request. For public access, plan API spending limits and abuse controls before sharing the bot widely.
+
+`cmd/bot` delegates startup to `internal/bootstrap`. The `internal/app` façade wires chat (`internal/chat`) and Mini App (`internal/miniapp`) flows; `internal/mini` handles HTTP and authentication. Shared operations and dependency interfaces live in `internal/application`; accounting rules live in `internal/domain`.
 
 ```sh
 docker compose run --rm -T test
@@ -125,4 +127,4 @@ docker compose run --rm -T test gofmt -l cmd internal
 docker compose -f compose.web.yaml run --rm -T ui sh -ec 'npm ci && npm test && npm run build'
 ```
 
-The test service uses temporary databases and local HTTP servers. It does not mount production data or receive bot credentials. `internal/domain` implements the accounting rules; `internal/app` owns the dialogue and storage interfaces. `internal/sqlite`, `internal/telegram`, `internal/receipt`, `internal/fiscal` and `internal/vision` provide adapters and receipt routing. `cmd/bot` wires them together.
+The test service uses temporary databases and local HTTP servers. It does not mount production data or receive bot credentials.

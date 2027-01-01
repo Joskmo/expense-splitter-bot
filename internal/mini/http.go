@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Joskmo/expense-splitter-bot/internal/app"
+	"github.com/Joskmo/expense-splitter-bot/internal/miniapp"
 )
 
 const (
@@ -23,7 +23,7 @@ const (
 )
 
 type Service interface {
-	Mini(context.Context, app.MiniUser, app.MiniInput) (app.MiniOutput, error)
+	Mini(context.Context, miniapp.MiniUser, miniapp.MiniInput) (miniapp.MiniOutput, error)
 }
 
 func New(token string, service Service, root string) http.Handler {
@@ -111,7 +111,7 @@ func (h *miniHTTP) serveAPI(w http.ResponseWriter, r *http.Request) {
 		writeMiniError(w, "auth")
 		return
 	}
-	ident, err := validateInit(initData, h.token, time.Now())
+	user, err := validateInit(initData, h.token, time.Now())
 	if err != nil {
 		writeMiniError(w, "auth")
 		return
@@ -138,7 +138,7 @@ func (h *miniHTTP) serveAPI(w http.ResponseWriter, r *http.Request) {
 
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, miniMaxBodyBytes))
 	decoder.DisallowUnknownFields()
-	var input *app.MiniInput
+	var input *miniapp.MiniInput
 	if err := decoder.Decode(&input); err != nil || input == nil || decoder.Decode(new(struct{})) != io.EOF {
 		writeMiniError(w, "invalid")
 		return
@@ -148,10 +148,9 @@ func (h *miniHTTP) serveAPI(w http.ResponseWriter, r *http.Request) {
 		writeMiniError(w, "unavailable")
 		return
 	}
-	user := app.MiniUser{ID: ident.ID, Name: ident.Name, Language: ident.Language}
 	output, err := h.service.Mini(r.Context(), user, *input)
 	if err != nil {
-		var code app.MiniError
+		var code miniapp.MiniError
 		errors.As(err, &code)
 		writeMiniError(w, code)
 		return
@@ -160,7 +159,7 @@ func (h *miniHTTP) serveAPI(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(output)
 }
 
-func writeMiniError(w http.ResponseWriter, code app.MiniError) {
+func writeMiniError(w http.ResponseWriter, code miniapp.MiniError) {
 	var status int
 	switch code {
 	case "auth":
@@ -183,6 +182,6 @@ func writeMiniError(w http.ResponseWriter, code app.MiniError) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(struct {
-		Error app.MiniError `json:"error"`
+		Error miniapp.MiniError `json:"error"`
 	}{Error: code})
 }

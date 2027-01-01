@@ -11,18 +11,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
-)
 
-type identity struct {
-	ID             int64
-	Name, Language string
-}
+	"github.com/Joskmo/expense-splitter-bot/internal/miniapp"
+)
 
 var errInvalidInitData = errors.New("invalid Telegram Mini App init data")
 
-func validateInit(raw, token string, now time.Time) (identity, error) {
+func validateInit(raw, token string, now time.Time) (miniapp.MiniUser, error) {
 	if token == "" {
-		return identity{}, errInvalidInitData
+		return miniapp.MiniUser{}, errInvalidInitData
 	}
 
 	fields := make(map[string]string)
@@ -30,18 +27,18 @@ func validateInit(raw, token string, now time.Time) (identity, error) {
 	for pair := range strings.SplitSeq(raw, "&") {
 		rawKey, rawValue, ok := strings.Cut(pair, "=")
 		if !ok || strings.ContainsRune(pair, ';') {
-			return identity{}, errInvalidInitData
+			return miniapp.MiniUser{}, errInvalidInitData
 		}
 		key, err := url.QueryUnescape(rawKey)
 		if err != nil || key == "" || strings.ContainsAny(key, "=\r\n") {
-			return identity{}, errInvalidInitData
+			return miniapp.MiniUser{}, errInvalidInitData
 		}
 		value, err := url.QueryUnescape(rawValue)
 		if err != nil || strings.ContainsAny(value, "\r\n") {
-			return identity{}, errInvalidInitData
+			return miniapp.MiniUser{}, errInvalidInitData
 		}
 		if _, exists := fields[key]; exists {
-			return identity{}, errInvalidInitData
+			return miniapp.MiniUser{}, errInvalidInitData
 		}
 		fields[key] = value
 		if key != "hash" {
@@ -51,11 +48,11 @@ func validateInit(raw, token string, now time.Time) (identity, error) {
 
 	hash := fields["hash"]
 	if len(hash) != hex.EncodedLen(sha256.Size) {
-		return identity{}, errInvalidInitData
+		return miniapp.MiniUser{}, errInvalidInitData
 	}
 	provided, err := hex.DecodeString(hash)
 	if err != nil {
-		return identity{}, errInvalidInitData
+		return miniapp.MiniUser{}, errInvalidInitData
 	}
 
 	// Telegram's bot-token check signs every field except hash, including signature.
@@ -69,15 +66,15 @@ func validateInit(raw, token string, now time.Time) (identity, error) {
 	mac := hmac.New(sha256.New, secret.Sum(nil))
 	_, _ = mac.Write([]byte(strings.Join(lines, "\n")))
 	if !hmac.Equal(provided, mac.Sum(nil)) {
-		return identity{}, errInvalidInitData
+		return miniapp.MiniUser{}, errInvalidInitData
 	}
 
 	seconds, err := strconv.ParseUint(fields["auth_date"], 10, 63)
 	if err != nil || seconds == 0 {
-		return identity{}, errInvalidInitData
+		return miniapp.MiniUser{}, errInvalidInitData
 	}
 	if age := now.Sub(time.Unix(int64(seconds), 0)); age > time.Hour || age < -30*time.Second {
-		return identity{}, errInvalidInitData
+		return miniapp.MiniUser{}, errInvalidInitData
 	}
 
 	var user struct {
@@ -86,7 +83,7 @@ func validateInit(raw, token string, now time.Time) (identity, error) {
 		Language  string `json:"language_code"`
 	}
 	if err := json.Unmarshal([]byte(fields["user"]), &user); err != nil || user.ID <= 0 || user.ID >= 1<<52 {
-		return identity{}, errInvalidInitData
+		return miniapp.MiniUser{}, errInvalidInitData
 	}
-	return identity{ID: user.ID, Name: user.FirstName, Language: user.Language}, nil
+	return miniapp.MiniUser{ID: user.ID, Name: user.FirstName, Language: user.Language}, nil
 }

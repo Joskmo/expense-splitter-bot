@@ -11,6 +11,7 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
+	"github.com/Joskmo/expense-splitter-bot/internal/application"
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 )
 
@@ -71,6 +72,9 @@ const selectEvent = `SELECT data FROM events WHERE id = ?`
 
 func (s *Store) Get(ctx context.Context, id string) (*domain.Event, error) {
 	e, err := scanEvent(s.db.QueryRowContext(ctx, selectEvent, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errors.Join(application.ErrNotFound, err)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -100,6 +104,9 @@ func (s *Store) List(ctx context.Context, uid int64) ([]domain.Event, error) {
 func (s *Store) Update(ctx context.Context, id string, mutate func(*domain.Event) error) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		e, err := scanEvent(tx.QueryRowContext(ctx, selectEvent, id))
+		if errors.Is(err, sql.ErrNoRows) {
+			return errors.Join(application.ErrNotFound, err)
+		}
 		if err != nil {
 			return err
 		}
