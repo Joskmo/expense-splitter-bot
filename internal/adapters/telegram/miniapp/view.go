@@ -13,64 +13,35 @@ import (
 
 func (r request) miniSummary(e *domain.Event) MiniSummary {
 	viewer, _ := e.MemberFor(r.ID)
-	var total, balance int64
-	for _, x := range e.Expenses {
-		if x.Deleted {
-			continue
-		}
-		total += x.Amount
-		if x.Payer == viewer.ID {
-			balance += x.Amount
-		}
-		balance -= x.Shares[viewer.ID]
-	}
-	return r.miniSummaryTotals(e, total, balance)
+	return r.miniSummaryFor(e, e.Summary(), viewer.ID)
 }
 
-func (r request) miniSummaryTotals(e *domain.Event, total, balance int64) MiniSummary {
-	people := 0
-	for _, m := range e.Members {
-		if m.Active {
-			people++
-		}
-	}
+func (r request) miniSummaryFor(e *domain.Event, summary domain.Summary, viewer int) MiniSummary {
 	code := e.CurrencyCode()
 	scale, _ := domain.CurrencyScale(code)
 	return MiniSummary{
 		ID: e.ID, Title: e.Title, Currency: code, Scale: scale,
-		Total: total, Balance: balance, People: people, Owner: r.CanAccess(e, true),
+		Total: summary.Total, Balance: summary.Balance(viewer), People: summary.People, Owner: r.CanAccess(e, true),
 	}
 }
 
 func (r request) miniEvent(e *domain.Event) *MiniEvent {
 	viewer, _ := e.MemberFor(r.ID)
-	paid := make(map[int]int64, len(e.Members))
-	shares := make(map[int]int64, len(e.Members))
-	var total int64
-	for _, x := range e.Expenses {
-		if x.Deleted {
-			continue
-		}
-		total += x.Amount
-		paid[x.Payer] += x.Amount
-		for id, share := range x.Shares {
-			shares[id] += share
-		}
-	}
+	summary := e.Summary()
 	members := make([]MiniMember, 0, len(e.Members))
 	for _, m := range e.Members {
 		members = append(members, MiniMember{
 			ID: m.ID, Name: m.Name, Sponsor: m.Sponsor, Active: m.Active, Linked: m.UserID != 0,
-			Paid: paid[m.ID], Share: shares[m.ID], Balance: paid[m.ID] - shares[m.ID],
+			Paid: summary.Paid[m.ID], Share: summary.Shares[m.ID], Balance: summary.Balance(m.ID),
 		})
 	}
-	settlement := e.Transfers()
+	settlement := summary.Transfers()
 	transfers := make([]MiniTransfer, 0, len(settlement))
 	for _, t := range settlement {
 		transfers = append(transfers, MiniTransfer{From: t.From, To: t.To, Amount: t.Amount})
 	}
 	return &MiniEvent{
-		MiniSummary: r.miniSummaryTotals(e, total, paid[viewer.ID]-shares[viewer.ID]),
+		MiniSummary: r.miniSummaryFor(e, summary, viewer.ID),
 		Me:          viewer.ID, Days: e.Days, Token: application.Snapshot(e),
 		Members: members, Expenses: miniExpenses(e, viewer.ID), Transfers: transfers,
 	}

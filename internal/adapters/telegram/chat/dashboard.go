@@ -25,26 +25,8 @@ func (r request) eventCard(e *domain.Event, prefix string) (string, [][]telegram
 	if !ok {
 		return "", nil
 	}
-	active := 0
-	for _, m := range e.Members {
-		if m.Active {
-			active++
-		}
-	}
-	var total, paid, share int64
-	hasLiveExpenses := false
-	for _, x := range e.Expenses {
-		if x.Deleted {
-			continue
-		}
-		hasLiveExpenses = true
-		total += x.Amount
-		if x.Payer == viewer.ID {
-			paid += x.Amount
-		}
-		// Stored shares already include any guests the viewer sponsored at the time.
-		share += x.Shares[viewer.ID]
-	}
+	summary := e.Summary()
+	hasLiveExpenses := summary.Expenses != 0
 	code := e.CurrencyCode()
 	amount := func(minor int64) string { return domain.FormatMoney(minor, code) + " " + code }
 	var text strings.Builder
@@ -52,12 +34,12 @@ func (r request) eventCard(e *domain.Event, prefix string) (string, [][]telegram
 		fmt.Fprintf(&text, "%s\n\n", prefix)
 	}
 	fmt.Fprintf(&text, "%s\n", line(e.Title))
-	fmt.Fprintf(&text, r.m.ActiveParticipants, active)
+	fmt.Fprintf(&text, r.m.ActiveParticipants, summary.People)
 	fmt.Fprintf(&text, " · "+r.m.EventCurrency+"\n\n", code)
 	if !hasLiveExpenses {
 		text.WriteString(r.m.NoExpenses)
 	} else {
-		switch net := paid - share; {
+		switch net := summary.Balance(viewer.ID); {
 		case net > 0:
 			fmt.Fprintf(&text, r.m.ViewerIsOwed, amount(net))
 		case net < 0:
@@ -65,18 +47,18 @@ func (r request) eventCard(e *domain.Event, prefix string) (string, [][]telegram
 		default:
 			text.WriteString(r.m.ViewerSettled)
 		}
-		fmt.Fprintf(&text, "\n\n"+r.m.TotalSpent, amount(total))
-		if paid != 0 {
+		fmt.Fprintf(&text, "\n\n"+r.m.TotalSpent, amount(summary.Total))
+		if paid := summary.Paid[viewer.ID]; paid != 0 {
 			fmt.Fprintf(&text, "\n"+r.m.ViewerPaid, amount(paid))
 		}
-		if share != 0 {
+		if share := summary.Shares[viewer.ID]; share != 0 {
 			fmt.Fprintf(&text, "\n"+r.m.ViewerShare, amount(share))
 		}
 	}
 
 	id := e.ID
 	var rows [][]telegram.Button
-	if e.Owner == r.u.UserID && !hasLiveExpenses && active == 1 {
+	if e.Owner == r.u.UserID && !hasLiveExpenses && summary.People == 1 {
 		fmt.Fprintf(&text, "\n\n%s", r.m.InviteHint)
 		rows = append(rows, eventButton("🔗 "+r.m.Invite, "invite", id))
 	}

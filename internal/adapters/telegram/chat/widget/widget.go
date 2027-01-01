@@ -40,29 +40,20 @@ type view struct {
 func dashboardView(e *domain.Event, viewer int, m *i18n.Messages, now time.Time) view {
 	now = now.UTC()
 	const transferLimit = 8
-	var paid, share, total int64
-	for _, x := range e.Expenses {
-		if x.Deleted {
-			continue
-		}
-		total += x.Amount
-		if x.Payer == viewer {
-			paid += x.Amount
-		}
-		share += x.Shares[viewer]
-	}
+	summary := e.Summary()
+	paid, share := summary.Paid[viewer], summary.Shares[viewer]
 
 	code := e.CurrencyCode()
 	suffix := truncate(code, 3)
 	amount := func(n int64) string { return domain.FormatMoney(n, code) + " " + suffix }
-	balance := amount(paid - share)
+	balance := amount(summary.Balance(viewer))
 	if paid > share {
 		balance = "+" + balance
 	}
 	v := view{
 		Lang: "en", Title: truncate(e.Title, 64), Caption: "Private snapshot",
 		Overview: "Overview", Pending: "Pending transfers",
-		BalanceLabel: m.Balance, Balance: balance, Total: fmt.Sprintf(m.TotalSpent, amount(total)),
+		BalanceLabel: m.Balance, Balance: balance, Total: fmt.Sprintf(m.TotalSpent, amount(summary.Total)),
 		Timestamp: now.Format("2006-01-02 15:04:05 UTC"), DateTime: now.Format(time.RFC3339),
 		Empty: "You have no pending transfers.",
 		Bars: [2]bar{
@@ -82,7 +73,7 @@ func dashboardView(e *domain.Event, viewer int, m *i18n.Messages, now time.Time)
 
 	omitted := 0
 	if paid != share {
-		for _, t := range e.Transfers() {
+		for _, t := range summary.Transfers() {
 			var other int
 			var direction string
 			switch viewer {
