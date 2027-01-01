@@ -26,6 +26,11 @@ type Expense struct {
 	LegacyShares map[int]int64 `json:",omitempty"`
 }
 
+// IsReceipt reports whether the expense has legacy items or receipt lines.
+func (x Expense) IsReceipt() bool {
+	return len(x.Items) != 0 || len(x.Lines) != 0
+}
+
 type Item struct {
 	Name     string
 	Amount   int64
@@ -52,6 +57,14 @@ func (e *Event) RecordDraft(actor int64, key string, d ExpenseDraft, now time.Ti
 	for _, expense := range e.Expenses {
 		if expense.Key == key {
 			return ErrDuplicate
+		}
+	}
+	if len(e.PurgedExpenses) != 0 {
+		digest := Hash(key)
+		for _, purged := range e.PurgedExpenses {
+			if purged == digest {
+				return ErrDuplicate
+			}
 		}
 	}
 	if err := d.validate(); err != nil {
