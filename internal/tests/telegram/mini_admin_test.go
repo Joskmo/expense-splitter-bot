@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/bot"
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/miniapp"
 )
 
 func TestMiniAdminContract(t *testing.T) {
@@ -25,11 +26,11 @@ func TestMiniAdminContract(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var in bot.MiniInput
+		var in miniapp.MiniInput
 		if err := json.Unmarshal(payload, &in); err != nil {
 			t.Fatal(err)
 		}
-		out, callErr := h.bot.Mini(t.Context(), bot.MiniUser{ID: uid}, in)
+		out, callErr := h.bot.Mini(t.Context(), miniapp.MiniUser{ID: uid}, in)
 		data, err := json.Marshal(out)
 		if err != nil {
 			t.Fatal(err)

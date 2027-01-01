@@ -8,6 +8,7 @@ import (
 
 	"github.com/Joskmo/expense-splitter-bot/internal/adapters/sqlite"
 	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/bot"
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/miniapp"
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 )
 
@@ -62,9 +63,9 @@ func TestMiniConcurrentManualWritesByDifferentMembers(t *testing.T) {
 
 	gate := &concurrentManualStore{Store: store}
 	b := bot.New(gate, nil, nil, "splitters_bot", 10, store)
-	open := func(user bot.MiniUser, input *bot.MiniInput) {
+	open := func(user miniapp.MiniUser, input *miniapp.MiniInput) {
 		t.Helper()
-		out, err := b.Mini(ctx, user, bot.MiniInput{Action: "open", EventID: "evt"})
+		out, err := b.Mini(ctx, user, miniapp.MiniInput{Action: "open", EventID: "evt"})
 		must(err)
 		input.Token, input.Currency = out.Event.Token, out.Event.Currency
 		if input.Token == "" || input.Currency != "RUB" {
@@ -72,11 +73,11 @@ func TestMiniConcurrentManualWritesByDifferentMembers(t *testing.T) {
 		}
 	}
 	writes := []struct {
-		user  bot.MiniUser
-		input bot.MiniInput
+		user  miniapp.MiniUser
+		input miniapp.MiniInput
 	}{
-		{bot.MiniUser{ID: 10, Language: "en"}, bot.MiniInput{Action: "manual", EventID: "evt", RequestID: "owner-manual-0001", Amount: 1250, Comment: "Owner expense"}},
-		{bot.MiniUser{ID: 20, Language: "en"}, bot.MiniInput{Action: "manual", EventID: "evt", RequestID: "member-manual-0001", Amount: 2300, Comment: "Member expense"}},
+		{miniapp.MiniUser{ID: 10, Language: "en"}, miniapp.MiniInput{Action: "manual", EventID: "evt", RequestID: "owner-manual-0001", Amount: 1250, Comment: "Owner expense"}},
+		{miniapp.MiniUser{ID: 20, Language: "en"}, miniapp.MiniInput{Action: "manual", EventID: "evt", RequestID: "member-manual-0001", Amount: 2300, Comment: "Member expense"}},
 	}
 	for i := range writes {
 		open(writes[i].user, &writes[i].input)
@@ -104,7 +105,7 @@ func TestMiniConcurrentManualWritesByDifferentMembers(t *testing.T) {
 		}
 	}()
 	for _, w := range writes {
-		go func(user bot.MiniUser, input bot.MiniInput) {
+		go func(user miniapp.MiniUser, input miniapp.MiniInput) {
 			_, err := b.Mini(ctx, user, input)
 			results <- result{userID: user.ID, err: err}
 		}(w.user, w.input)
@@ -152,7 +153,7 @@ func TestMiniConcurrentManualWritesByDifferentMembers(t *testing.T) {
 	// Refresh the token so the stale result tests request-ID reuse, not token reuse.
 	replay := writes[0]
 	open(replay.user, &replay.input)
-	if _, err := b.Mini(ctx, replay.user, replay.input); !errors.Is(err, bot.MiniError("stale")) {
+	if _, err := b.Mini(ctx, replay.user, replay.input); !errors.Is(err, miniapp.MiniError("stale")) {
 		t.Errorf("replaying request %q: got %v, want stale", replay.input.RequestID, err)
 	}
 	verifyExpenses()

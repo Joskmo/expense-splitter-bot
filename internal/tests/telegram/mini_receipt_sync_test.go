@@ -6,6 +6,7 @@ import (
 
 	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/bot"
 	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/client"
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/miniapp"
 )
 
 func TestMiniSyncReceipt(t *testing.T) {
@@ -21,7 +22,7 @@ func TestMiniSyncReceipt(t *testing.T) {
 	}
 
 	before := len(wire.edits)
-	event := miniContractOK(t, h.bot, contractOwner, bot.MiniInput{Action: "open", EventID: id}).Event
+	event := miniContractOK(t, h.bot, contractOwner, miniapp.MiniInput{Action: "open", EventID: id}).Event
 	if event == nil {
 		t.Fatal("opening the Mini App did not return the event")
 	}
@@ -29,7 +30,7 @@ func TestMiniSyncReceipt(t *testing.T) {
 		t.Fatal("reading the Mini App event edited the chat")
 	}
 
-	miniContractOK(t, h.bot, contractOwner, bot.MiniInput{
+	miniContractOK(t, h.bot, contractOwner, miniapp.MiniInput{
 		Action: "save", EventID: id, Lines: miniSyncTestLines(), Currency: "RUB",
 		RequestID: "receipt-action-1212", Token: event.Token,
 	})
@@ -56,11 +57,11 @@ func TestMiniSyncSavedReceiptDetail(t *testing.T) {
 				t.Fatal("opening the event did not send a tracked screen")
 			}
 
-			event := miniContractOK(t, h.bot, contractOwner, bot.MiniInput{Action: "open", EventID: id}).Event
+			event := miniContractOK(t, h.bot, contractOwner, miniapp.MiniInput{Action: "open", EventID: id}).Event
 			if event == nil {
 				t.Fatal("opening the Mini App did not return the event")
 			}
-			miniContractOK(t, h.bot, contractOwner, bot.MiniInput{
+			miniContractOK(t, h.bot, contractOwner, miniapp.MiniInput{
 				Action: "save", EventID: id, Lines: miniSyncTestLines(), Currency: "RUB",
 				RequestID: "receipt-action-1212", Token: event.Token,
 			})
@@ -87,7 +88,7 @@ func TestMiniSyncSavedReceiptDetail(t *testing.T) {
 			}
 
 			before = len(wire.edits)
-			draft := miniContractOK(t, h.bot, contractOwner, bot.MiniInput{Action: "draft", EventID: id, Number: 1}).Draft
+			draft := miniContractOK(t, h.bot, contractOwner, miniapp.MiniInput{Action: "draft", EventID: id, Number: 1}).Draft
 			if draft == nil || len(draft.Lines) == 0 || draft.Lines[0].Name != "Tea" {
 				t.Fatal("receipt draft did not return Tea as its first line")
 			}
@@ -99,7 +100,7 @@ func TestMiniSyncSavedReceiptDetail(t *testing.T) {
 				h.text(contractOwner, "/menu")
 				before = len(wire.edits)
 			}
-			miniContractOK(t, h.bot, contractOwner, bot.MiniInput{
+			miniContractOK(t, h.bot, contractOwner, miniapp.MiniInput{
 				Action: "save", EventID: id, Number: 1, Version: draft.Version, Token: draft.Token,
 				Lines: draft.Lines, Currency: "RUB", Comment: "Tea", RequestID: "receipt-action-3434",
 			})
@@ -114,8 +115,8 @@ func TestMiniSyncSavedReceiptDetail(t *testing.T) {
 	}
 }
 
-func miniSyncTestLines() []bot.MiniLine {
-	return []bot.MiniLine{
+func miniSyncTestLines() []miniapp.MiniLine {
+	return []miniapp.MiniLine{
 		{Name: "Tea", Amount: 9000, Quantity: 3, Kept: 2},
 		{Name: "Private", Amount: 5000, Quantity: 1, Kept: 0},
 	}

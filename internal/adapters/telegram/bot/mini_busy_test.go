@@ -6,13 +6,14 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/miniapp"
 	"github.com/Joskmo/expense-splitter-bot/internal/application"
 	"github.com/Joskmo/expense-splitter-bot/internal/application/access"
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 )
 
 type miniBusyRepo struct {
-	Repository
+	application.Repository
 	access.Store
 	event *domain.Event
 }
@@ -37,7 +38,7 @@ func (r miniBusyRepo) List(context.Context, int64) ([]domain.Event, error) {
 }
 
 type miniBusyScanner struct {
-	Scanner
+	application.Scanner
 	entered chan struct{}
 	finish  chan struct{}
 }
@@ -70,12 +71,12 @@ func TestMiniScanCompletionLock(t *testing.T) {
 				defer cancel()
 
 				type result struct {
-					out MiniOutput
+					out miniapp.MiniOutput
 					err error
 				}
 				done := make(chan result, 1)
 				go func() {
-					out, err := b.Mini(ctx, MiniUser{ID: owner}, MiniInput{Action: "scan", EventID: event.ID, QR: "receipt"})
+					out, err := b.Mini(ctx, miniapp.MiniUser{ID: owner}, miniapp.MiniInput{Action: "scan", EventID: event.ID, QR: "receipt"})
 					done <- result{out, err}
 				}()
 				select {
@@ -96,7 +97,7 @@ func TestMiniScanCompletionLock(t *testing.T) {
 					cancel()
 					select {
 					case res := <-done:
-						if res.err != MiniError("unavailable") || res.out.Draft != nil {
+						if res.err != miniapp.MiniError("unavailable") || res.out.Draft != nil {
 							t.Fatalf("cancelled scan: draft=%+v, err=%v; want unavailable without a draft", res.out.Draft, res.err)
 						}
 					case <-time.After(150 * time.Millisecond):

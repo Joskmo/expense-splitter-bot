@@ -14,18 +14,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/bot"
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/miniapp"
 )
 
 type miniHTTPRecordingService struct {
 	calls int
-	user  bot.MiniUser
-	input bot.MiniInput
-	out   bot.MiniOutput
+	user  miniapp.MiniUser
+	input miniapp.MiniInput
+	out   miniapp.MiniOutput
 	err   error
 }
 
-func (s *miniHTTPRecordingService) Mini(_ context.Context, user bot.MiniUser, input bot.MiniInput) (bot.MiniOutput, error) {
+func (s *miniHTTPRecordingService) Mini(_ context.Context, user miniapp.MiniUser, input miniapp.MiniInput) (miniapp.MiniOutput, error) {
 	s.calls++
 	s.user, s.input = user, input
 	return s.out, s.err
@@ -88,13 +88,13 @@ func miniHTTPRequireError(t *testing.T, res *httptest.ResponseRecorder, status i
 }
 
 func TestMiniHTTPSignedPostForwardsRequest(t *testing.T) {
-	summary := bot.MiniSummary{ID: "trip-7", Title: "Trip", Currency: "USD", Scale: 2}
+	summary := miniapp.MiniSummary{ID: "trip-7", Title: "Trip", Currency: "USD", Scale: 2}
 	service := &miniHTTPRecordingService{
-		out: bot.MiniOutput{
+		out: miniapp.MiniOutput{
 			Language:          "en",
 			CanCreate:         true,
-			Events:            []bot.MiniSummary{summary},
-			Event:             &bot.MiniEvent{MiniSummary: summary, Members: []bot.MiniMember{}, Expenses: []bot.MiniExpense{}, Transfers: []bot.MiniTransfer{}},
+			Events:            []miniapp.MiniSummary{summary},
+			Event:             &miniapp.MiniEvent{MiniSummary: summary, Members: []miniapp.MiniMember{}, Expenses: []miniapp.MiniExpense{}, Transfers: []miniapp.MiniTransfer{}},
 			Saved:             true,
 			SuggestedCurrency: "USD",
 		},
@@ -111,11 +111,11 @@ func TestMiniHTTPSignedPostForwardsRequest(t *testing.T) {
 	if service.calls != 1 {
 		t.Fatalf("service calls = %d; want 1", service.calls)
 	}
-	wantUser := bot.MiniUser{ID: 123456789, Name: "Alex", Language: "en"}
+	wantUser := miniapp.MiniUser{ID: 123456789, Name: "Alex", Language: "en"}
 	if service.user != wantUser {
 		t.Errorf("forwarded user = %+v; want %+v", service.user, wantUser)
 	}
-	wantInput := bot.MiniInput{
+	wantInput := miniapp.MiniInput{
 		Action:    "save",
 		EventID:   "trip-7",
 		DraftID:   "chat-draft",
@@ -123,7 +123,7 @@ func TestMiniHTTPSignedPostForwardsRequest(t *testing.T) {
 		Currency:  "USD",
 		Token:     "roster-snapshot",
 		RequestID: "receipt_save_123",
-		Lines:     []bot.MiniLine{{Name: "Soup", Amount: 1251, Quantity: 3, Kept: 2, Targets: []int{11, 23}}},
+		Lines:     []miniapp.MiniLine{{Name: "Soup", Amount: 1251, Quantity: 3, Kept: 2, Targets: []int{11, 23}}},
 	}
 	if !reflect.DeepEqual(service.input, wantInput) {
 		t.Errorf("forwarded input = %+v; want %+v", service.input, wantInput)
@@ -162,7 +162,7 @@ func TestMiniHTTPSignedPostForwardsRequest(t *testing.T) {
 
 func TestMiniHTTPMapsServiceErrors(t *testing.T) {
 	for _, tc := range []struct {
-		code   bot.MiniError
+		code   miniapp.MiniError
 		status int
 	}{
 		{"denied", http.StatusForbidden},

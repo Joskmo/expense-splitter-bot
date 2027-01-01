@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/bot"
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/chat"
+	"github.com/Joskmo/expense-splitter-bot/internal/application"
 	"github.com/Joskmo/expense-splitter-bot/internal/application/access"
 )
 
@@ -15,6 +17,6 @@ func (testAccessStore) User(_ context.Context, uid int64) (access.User, bool, er
 	return access.User{ID: uid}, true, nil
 }
 
-func newTestBot(repo bot.Repository, tg bot.Messenger, scanner bot.Scanner, username string) *bot.Bot {
+func newTestBot(repo application.Repository, tg chat.Messenger, scanner application.Scanner, username string) *bot.Bot {
 	return bot.New(repo, tg, scanner, username, 899999999, testAccessStore{})
 }

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	botapp "github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/bot"
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/miniapp"
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 )
 
@@ -26,9 +27,9 @@ func TestMiniJoinedGuestAccess(t *testing.T) {
 	})
 	h.text(20, "/start "+invite)
 
-	owner := botapp.MiniUser{ID: contractOwner, Name: "Owner", Language: "en"}
-	guest := botapp.MiniUser{ID: 20, Name: "Guest", Language: "en"}
-	open := botapp.MiniInput{Action: "open", EventID: string(id)}
+	owner := miniapp.MiniUser{ID: contractOwner, Name: "Owner", Language: "en"}
+	guest := miniapp.MiniUser{ID: 20, Name: "Guest", Language: "en"}
+	open := miniapp.MiniInput{Action: "open", EventID: string(id)}
 	joined, err := h.bot.Mini(t.Context(), guest, open)
 	if err != nil || joined.Event == nil {
 		t.Fatalf("guest open: event=%+v, err=%v", joined.Event, err)
@@ -38,7 +39,7 @@ func TestMiniJoinedGuestAccess(t *testing.T) {
 	}
 
 	t.Run("sees joined event only", func(t *testing.T) {
-		other, err := h.bot.Mini(t.Context(), owner, botapp.MiniInput{
+		other, err := h.bot.Mini(t.Context(), owner, miniapp.MiniInput{
 			Action: "create", Title: "Owner-only event", Currency: joined.Event.Currency,
 			RequestID: "mini-access-owner-only",
 		})
@@ -46,14 +47,14 @@ func TestMiniJoinedGuestAccess(t *testing.T) {
 			t.Fatalf("create separate owner-only event: event=%+v, err=%v", other.Event, err)
 		}
 
-		list, err := h.bot.Mini(t.Context(), guest, botapp.MiniInput{Action: "list"})
+		list, err := h.bot.Mini(t.Context(), guest, miniapp.MiniInput{Action: "list"})
 		if err != nil {
 			t.Fatalf("guest list: %v", err)
 		}
 		if list.CanCreate || len(list.Events) != 1 || list.Events[0].ID != string(id) || list.Events[0].Owner {
 			t.Fatalf("guest list canCreate=%t, events=%+v; want joined event %q only, without owner privileges", list.CanCreate, list.Events, id)
 		}
-		requireMiniAccessDenied(t, h.bot, guest, botapp.MiniInput{Action: "open", EventID: other.Event.ID})
+		requireMiniAccessDenied(t, h.bot, guest, miniapp.MiniInput{Action: "open", EventID: other.Event.ID})
 	})
 
 	t.Run("cannot use owner actions", func(t *testing.T) {
@@ -61,7 +62,7 @@ func TestMiniJoinedGuestAccess(t *testing.T) {
 		if joined.Event.Days == days {
 			days = 14
 		}
-		for _, in := range []botapp.MiniInput{
+		for _, in := range []miniapp.MiniInput{
 			{Action: "create", Title: "Guest cannot create", Currency: joined.Event.Currency, RequestID: "mini-access-guest-create"},
 			{Action: "addMember", EventID: string(id), Name: "Extra member"},
 			{Action: "settings", EventID: string(id), Days: days},
@@ -75,7 +76,7 @@ func TestMiniJoinedGuestAccess(t *testing.T) {
 	t.Run("records own expense", func(t *testing.T) {
 		const amount = 1347
 		const comment = "Guest paid for lunch"
-		out, err := h.bot.Mini(t.Context(), guest, botapp.MiniInput{
+		out, err := h.bot.Mini(t.Context(), guest, miniapp.MiniInput{
 			Action: "manual", EventID: string(id), Amount: amount, Comment: comment,
 			Currency: joined.Event.Currency, RequestID: "mini-access-guest-expense", Token: joined.Event.Token,
 		})
@@ -101,9 +102,9 @@ func TestMiniJoinedGuestAccess(t *testing.T) {
 		}
 		h.db.SetUser(t.Context(), 20, true, contractOwner)
 
-		requireMiniAccessDenied(t, h.bot, guest, botapp.MiniInput{Action: "list"})
+		requireMiniAccessDenied(t, h.bot, guest, miniapp.MiniInput{Action: "list"})
 		requireMiniAccessDenied(t, h.bot, guest, open)
-		requireMiniAccessDenied(t, h.bot, guest, botapp.MiniInput{
+		requireMiniAccessDenied(t, h.bot, guest, miniapp.MiniInput{
 			Action: "manual", EventID: string(id), Amount: 123, Comment: "Blocked payment",
 			Currency: before.Event.Currency, RequestID: "mini-access-blocked-expense", Token: before.Event.Token,
 		})
@@ -122,36 +123,36 @@ func TestMiniUnknownUserDenied(t *testing.T) {
 	h := newContractHarness(t)
 	id := h.seed()
 	h.bot = botapp.New(h.db, &h.wire, &h.scan, contractUsername, contractOwner, h.db)
-	unknown := botapp.MiniUser{ID: 30, Name: "Unknown", Language: "en"}
+	unknown := miniapp.MiniUser{ID: 30, Name: "Unknown", Language: "en"}
 
-	requireMiniAccessDenied(t, h.bot, unknown, botapp.MiniInput{Action: "list"})
-	requireMiniAccessDenied(t, h.bot, unknown, botapp.MiniInput{Action: "open", EventID: string(id)})
+	requireMiniAccessDenied(t, h.bot, unknown, miniapp.MiniInput{Action: "list"})
+	requireMiniAccessDenied(t, h.bot, unknown, miniapp.MiniInput{Action: "open", EventID: string(id)})
 }
 
 func TestMiniWithoutACLIsDisabled(t *testing.T) {
 	h := newContractHarness(t)
 	id := h.seed()
 	h.bot = botapp.New(h.db, &h.wire, &h.scan, contractUsername, contractOwner, nil)
-	owner := botapp.MiniUser{ID: contractOwner, Name: "Owner", Language: "en"}
+	owner := miniapp.MiniUser{ID: contractOwner, Name: "Owner", Language: "en"}
 
-	for _, in := range []botapp.MiniInput{
+	for _, in := range []miniapp.MiniInput{
 		{Action: "list"},
 		{Action: "open", EventID: string(id)},
 		{Action: "create", Title: "Disabled creation", Currency: "RUB", RequestID: "mini-access-no-acl"},
 	} {
 		t.Run(in.Action, func(t *testing.T) {
 			_, err := h.bot.Mini(t.Context(), owner, in)
-			if err != botapp.MiniError("denied") && err != botapp.MiniError("unavailable") {
+			if err != miniapp.MiniError("denied") && err != miniapp.MiniError("unavailable") {
 				t.Fatalf("%s without ACL: err=%v; want denied or unavailable", in.Action, err)
 			}
 		})
 	}
 }
 
-func requireMiniAccessDenied(t *testing.T, bot *botapp.Bot, u botapp.MiniUser, in botapp.MiniInput) {
+func requireMiniAccessDenied(t *testing.T, bot *botapp.Bot, u miniapp.MiniUser, in miniapp.MiniInput) {
 	t.Helper()
 	_, err := bot.Mini(t.Context(), u, in)
-	if err != botapp.MiniError("denied") {
+	if err != miniapp.MiniError("denied") {
 		t.Fatalf("%s as user %d: err=%v; want denied", in.Action, u.ID, err)
 	}
 }

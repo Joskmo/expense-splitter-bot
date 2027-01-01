@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/bot"
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/miniapp"
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 )
 
@@ -38,16 +38,16 @@ func TestReceiptDraftRejectsRosterChange(t *testing.T) {
 			return err
 		})
 
-		miniContractError(t, h.bot, contractOwner, bot.MiniInput{
+		miniContractError(t, h.bot, contractOwner, miniapp.MiniInput{
 			Action: "draft", EventID: id, DraftID: nonce,
 		}, "stale")
-		current := miniContractOK(t, h.bot, contractOwner, bot.MiniInput{
+		current := miniContractOK(t, h.bot, contractOwner, miniapp.MiniInput{
 			Action: "open", EventID: id,
 		}).Event
-		miniContractError(t, h.bot, contractOwner, bot.MiniInput{
+		miniContractError(t, h.bot, contractOwner, miniapp.MiniInput{
 			Action: "save", RequestID: "roster-change-0001", EventID: id, DraftID: nonce,
 			Token: current.Token, Currency: current.Currency,
-			Lines: []bot.MiniLine{{Name: "Juice", Amount: 200, Quantity: 1, Kept: 1}},
+			Lines: []miniapp.MiniLine{{Name: "Juice", Amount: 200, Quantity: 1, Kept: 1}},
 		}, "stale")
 		if got := len(h.event(id).Expenses); got != 0 {
 			t.Fatalf("expenses after stale Mini save = %d, want 0", got)

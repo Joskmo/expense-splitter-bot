@@ -8,14 +8,15 @@ import (
 	"testing"
 
 	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/bot"
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/miniapp"
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 )
 
-func miniContractCall(b *bot.Bot, user int64, in bot.MiniInput) (bot.MiniOutput, error) {
-	return b.Mini(context.Background(), bot.MiniUser{ID: user, Name: "Mini user", Language: "en"}, in)
+func miniContractCall(b *bot.Bot, user int64, in miniapp.MiniInput) (miniapp.MiniOutput, error) {
+	return b.Mini(context.Background(), miniapp.MiniUser{ID: user, Name: "Mini user", Language: "en"}, in)
 }
 
-func miniContractOK(t *testing.T, b *bot.Bot, user int64, in bot.MiniInput) bot.MiniOutput {
+func miniContractOK(t *testing.T, b *bot.Bot, user int64, in miniapp.MiniInput) miniapp.MiniOutput {
 	t.Helper()
 	out, err := miniContractCall(b, user, in)
 	if err != nil {
@@ -32,7 +33,7 @@ func miniContractOK(t *testing.T, b *bot.Bot, user int64, in bot.MiniInput) bot.
 	return out
 }
 
-func miniContractError(t *testing.T, b *bot.Bot, user int64, in bot.MiniInput, want bot.MiniError) {
+func miniContractError(t *testing.T, b *bot.Bot, user int64, in miniapp.MiniInput, want miniapp.MiniError) {
 	t.Helper()
 	if _, err := miniContractCall(b, user, in); !errors.Is(err, want) {
 		t.Fatalf("%s as %d: error = %v, want %v", in.Action, user, err, want)
@@ -58,9 +59,9 @@ func TestMiniChatDraftPrivacyAndReplay(t *testing.T) {
 	}
 	photosBefore := len(h.scan.photos)
 
-	open := bot.MiniInput{Action: "open", EventID: id}
+	open := miniapp.MiniInput{Action: "open", EventID: id}
 	miniContractError(t, h.bot, 999, open, "denied")
-	preview := bot.MiniInput{Action: "draft", EventID: id, DraftID: parts[1]}
+	preview := miniapp.MiniInput{Action: "draft", EventID: id, DraftID: parts[1]}
 	miniContractError(t, h.bot, permUXGuest, preview, "denied")
 	draft := miniContractOK(t, h.bot, contractOwner, preview).Draft
 	if draft == nil || draft.ID != preview.DraftID || draft.Number != 0 || draft.Token == "" || len(draft.Lines) != 2 {
@@ -77,7 +78,7 @@ func TestMiniChatDraftPrivacyAndReplay(t *testing.T) {
 			t.Fatalf("unexpected draft line %q", line.Name)
 		}
 	}
-	save := bot.MiniInput{Action: "save", EventID: id, DraftID: draft.ID, Version: draft.Version,
+	save := miniapp.MiniInput{Action: "save", EventID: id, DraftID: draft.ID, Version: draft.Version,
 		Lines: draft.Lines, Currency: "RUB", Token: draft.Token, RequestID: "mini-chat-save-01"}
 	out := miniContractOK(t, h.bot, contractOwner, save)
 	if !out.Saved || len(out.Event.Expenses) != 1 || out.Event.Expenses[0].Number <= 0 {
@@ -100,7 +101,7 @@ func TestMiniChatDraftPrivacyAndReplay(t *testing.T) {
 		t.Fatalf("guest received an incorrect prorated row: %+v", line)
 	}
 
-	editDraft := bot.MiniInput{Action: "draft", EventID: id, Number: expense.Number}
+	editDraft := miniapp.MiniInput{Action: "draft", EventID: id, Number: expense.Number}
 	miniContractError(t, h.bot, permUXGuest, editDraft, "denied")
 	revision := miniContractOK(t, h.bot, contractOwner, editDraft).Draft
 	if revision == nil || revision.Number != expense.Number || revision.Version != expense.Version || len(revision.Lines) != 2 {
@@ -111,7 +112,7 @@ func TestMiniChatDraftPrivacyAndReplay(t *testing.T) {
 			revision.Lines[i].Targets = []int{guest.Me}
 		}
 	}
-	edit := bot.MiniInput{Action: "save", EventID: id, Number: revision.Number, Version: revision.Version,
+	edit := miniapp.MiniInput{Action: "save", EventID: id, Number: revision.Number, Version: revision.Version,
 		Lines: revision.Lines, Comment: "Guest's water", Currency: "RUB", Token: revision.Token, RequestID: "mini-chat-edit-01"}
 	if !miniContractOK(t, h.bot, contractOwner, edit).Saved {
 		t.Fatal("receipt revision was not saved")
@@ -134,22 +135,22 @@ func TestMiniChatDraftPrivacyAndReplay(t *testing.T) {
 
 func TestMiniCreateManualInviteAndRosterStaleness(t *testing.T) {
 	h := newContractHarness(t)
-	create := bot.MiniInput{Action: "create", Title: "Mini trip", Currency: "RUB", RequestID: "mini-create-0001"}
+	create := miniapp.MiniInput{Action: "create", Title: "Mini trip", Currency: "RUB", RequestID: "mini-create-0001"}
 	event := miniContractOK(t, h.bot, contractOwner, create).Event
 	if event.ID == "" || event.Title != create.Title || event.Currency != "RUB" || !event.Owner || event.Token == "" {
 		t.Fatalf("incorrect created event: %+v", event)
 	}
 	_, _ = miniContractCall(h.bot, contractOwner, create)
-	if events := miniContractOK(t, h.bot, contractOwner, bot.MiniInput{Action: "list"}).Events; len(events) != 1 || events[0].ID != event.ID {
+	if events := miniContractOK(t, h.bot, contractOwner, miniapp.MiniInput{Action: "list"}).Events; len(events) != 1 || events[0].ID != event.ID {
 		t.Fatalf("create replay changed the event list: %+v", events)
 	}
 
-	manual := bot.MiniInput{Action: "manual", EventID: event.ID, Amount: 1234, Comment: "Train", Currency: "RUB",
+	manual := miniapp.MiniInput{Action: "manual", EventID: event.ID, Amount: 1234, Comment: "Train", Currency: "RUB",
 		RequestID: "mini-manual-0001", Token: event.Token}
 	miniContractOK(t, h.bot, contractOwner, manual)
 	_, _ = miniContractCall(h.bot, contractOwner, manual)
 
-	add := bot.MiniInput{Action: "addMember", EventID: event.ID, Name: "Invitee"}
+	add := miniapp.MiniInput{Action: "addMember", EventID: event.ID, Name: "Invitee"}
 	if invite := miniContractOK(t, h.bot, contractOwner, add).Invite; invite == "" {
 		t.Fatal("adding an unsponsored member did not return an invite")
 	}
@@ -158,11 +159,11 @@ func TestMiniCreateManualInviteAndRosterStaleness(t *testing.T) {
 		return err
 	})
 	miniContractError(t, h.bot, permUXGuest, add, "denied")
-	miniContractError(t, h.bot, permUXGuest, bot.MiniInput{Action: "settings", EventID: event.ID, Days: event.Days}, "denied")
+	miniContractError(t, h.bot, permUXGuest, miniapp.MiniInput{Action: "settings", EventID: event.ID, Days: event.Days}, "denied")
 	manual.RequestID = "mini-manual-0002"
 	miniContractError(t, h.bot, contractOwner, manual, "stale")
 
-	out := miniContractOK(t, h.bot, contractOwner, bot.MiniInput{Action: "open", EventID: event.ID})
+	out := miniContractOK(t, h.bot, contractOwner, miniapp.MiniInput{Action: "open", EventID: event.ID})
 	current := out.Event
 	if out.Invite != "" || current.Token == "" || current.Token == event.Token {
 		t.Fatal("open leaked an invite or did not refresh the changed roster token")

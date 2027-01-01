@@ -8,6 +8,7 @@ import (
 
 	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/bot"
 	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/client"
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/miniapp"
 )
 
 type miniSyncEdit struct {
@@ -63,7 +64,7 @@ func TestMiniSyncManualExpense(t *testing.T) {
 
 			var otherID string
 			if tc.navigate == "event" {
-				other := miniContractOK(t, h.bot, contractOwner, bot.MiniInput{
+				other := miniContractOK(t, h.bot, contractOwner, miniapp.MiniInput{
 					Action: "create", Title: "Another Picnic", Currency: "RUB", RequestID: "create-event-1212",
 				}).Event
 				if other == nil || other.ID == "" || other.ID == id {
@@ -77,7 +78,7 @@ func TestMiniSyncManualExpense(t *testing.T) {
 			if mid == 0 {
 				t.Fatal("chat event screen did not send a tracked message")
 			}
-			event := miniContractOK(t, h.bot, contractOwner, bot.MiniInput{Action: "open", EventID: id}).Event
+			event := miniContractOK(t, h.bot, contractOwner, miniapp.MiniInput{Action: "open", EventID: id}).Event
 			if event == nil || event.Token == "" {
 				t.Fatal("Mini App did not return an event token")
 			}
@@ -94,7 +95,7 @@ func TestMiniSyncManualExpense(t *testing.T) {
 			wire.edits = nil
 			wire.calls = nil
 			wire.failEdit = tc.failEdit
-			miniContractOK(t, h.bot, contractOwner, bot.MiniInput{
+			miniContractOK(t, h.bot, contractOwner, miniapp.MiniInput{
 				Action: "manual", EventID: id, Amount: 1234, Comment: "Meal", Currency: "RUB",
 				RequestID: "manual-action-1212", Token: event.Token,
 			})
@@ -121,7 +122,7 @@ func TestMiniSyncManualExpense(t *testing.T) {
 				t.Fatalf("edited chat/message %d/%d, want %d/%d", edit.uid, edit.mid, contractOwner, mid)
 			}
 			if tc.failEdit {
-				reopened := miniContractOK(t, h.bot, contractOwner, bot.MiniInput{Action: "open", EventID: id}).Event
+				reopened := miniContractOK(t, h.bot, contractOwner, miniapp.MiniInput{Action: "open", EventID: id}).Event
 				if reopened == nil {
 					t.Fatal("could not reopen the saved event")
 				}

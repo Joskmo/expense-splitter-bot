@@ -12,6 +12,7 @@ import (
 	"github.com/Joskmo/expense-splitter-bot/internal/adapters/sqlite"
 	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/bot"
 	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/client"
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/miniapp"
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 )
 
@@ -30,11 +31,11 @@ func TestSlowChatScanDoesNotBlockOtherUsersAndDropsBlockedResult(t *testing.T) {
 	})
 	f.check("other user's /start", start)
 	list := f.run(func() error {
-		return f.mini(30, bot.MiniInput{Action: "list"})
+		return f.mini(30, miniapp.MiniInput{Action: "list"})
 	})
 	f.check("other user's Mini list", list)
 	f.check("admin block", f.run(func() error {
-		return f.mini(10, bot.MiniInput{Action: "adminBlock", Account: 20})
+		return f.mini(10, miniapp.MiniInput{Action: "adminBlock", Account: 20})
 	}))
 
 	f.release()
@@ -63,7 +64,7 @@ func TestChatPhotoAndMiniQRShareTwoScanSlots(t *testing.T) {
 	f.awaitScan("qr", qr)
 
 	third := f.run(func() error { return f.scanQR(40, "third") })
-	if err := f.await("third scan while both slots are occupied", third); !errors.Is(err, bot.MiniError("busy")) {
+	if err := f.await("third scan while both slots are occupied", third); !errors.Is(err, miniapp.MiniError("busy")) {
 		t.Errorf("third scan error = %v, want busy", err)
 	}
 	select {
@@ -84,7 +85,7 @@ type isolationFixture struct {
 	wire     *isolationWire
 	scanner  *isolationScanner
 	handle   func(context.Context, telegram.Update) error
-	callMini func(context.Context, bot.MiniUser, bot.MiniInput) (bot.MiniOutput, error)
+	callMini func(context.Context, miniapp.MiniUser, miniapp.MiniInput) (miniapp.MiniOutput, error)
 	release  func()
 	calls    []*isolationCall
 }
@@ -149,13 +150,13 @@ func (f *isolationFixture) chatScan(userID int64, eventID string, updateID int64
 	})
 }
 
-func (f *isolationFixture) mini(userID int64, input bot.MiniInput) error {
-	_, err := f.callMini(f.ctx, bot.MiniUser{ID: userID, Language: "en"}, input)
+func (f *isolationFixture) mini(userID int64, input miniapp.MiniInput) error {
+	_, err := f.callMini(f.ctx, miniapp.MiniUser{ID: userID, Language: "en"}, input)
 	return err
 }
 
 func (f *isolationFixture) scanQR(userID int64, eventID string) error {
-	return f.mini(userID, bot.MiniInput{Action: "scan", EventID: eventID, QR: "fixture"})
+	return f.mini(userID, miniapp.MiniInput{Action: "scan", EventID: eventID, QR: "fixture"})
 }
 
 type isolationCall struct {
