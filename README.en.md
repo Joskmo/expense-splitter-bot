@@ -39,7 +39,7 @@ MINI_APP_HOST=split.example.com docker compose -f compose.yaml -f compose.traefi
 curl -fsS https://split.example.com/healthz
 ```
 
-Persist `MINI_APP_HOST` in `.env` and use both Compose files for subsequent deployments. With a different reverse proxy set `MINI_APP_URL=https://split.example.com` without a trailing slash and route HTTPS to `bot:8080`. No host port is needed. Go serves the React/TypeScript build from `web` and verifies Telegram `initData` in `internal/mini`. A direct link does not authorize access. Reopen from chat after an hour. Keep authorization headers and request bodies out of logs.
+Persist `MINI_APP_HOST` in `.env` and use both Compose files for subsequent deployments. With a different reverse proxy set `MINI_APP_URL=https://split.example.com` without a trailing slash and route HTTPS to `bot:8080`. No host port is needed. Go serves the React/TypeScript build from `web` and verifies Telegram `initData` in `internal/adapters/telegram/miniapp/http`. A direct link does not authorize access. Reopen from chat after an hour. Keep authorization headers and request bodies out of logs.
 
 ## Private access
 
@@ -118,7 +118,7 @@ The payer or organizer can open a receipt and select **Delete permanently**. Che
 
 SQLite lives in the `events` volume at `/data/events.db`. Stop the bot before backing up the whole `/data` directory, including any WAL files. Use `docker compose down` without `-v` to retain data. Dialogue state and unsaved drafts are lost on restart; reopen the event from `/events`. Chat updates run in order per user, so other users can continue while a receipt is being scanned. The Mini App may ask you to retry a conflicting request. For public access, plan API spending limits and abuse controls before sharing the bot widely.
 
-`cmd/bot` delegates startup to `internal/bootstrap`. The `internal/app` façade wires chat (`internal/chat`) and Mini App (`internal/miniapp`) flows; `internal/mini` handles HTTP and authentication. Shared operations and dependency interfaces live in `internal/application`; accounting rules live in `internal/domain`.
+`cmd/bot` delegates startup to `internal/bootstrap`. `internal/adapters/telegram/bot` wires chat and the Mini App, whose HTTP handlers live in `internal/adapters/telegram/miniapp/http`. Accounting rules live in `internal/domain`; shared operations live in `internal/application`. Its `Ledger` lets future clients work with events and expenses for verified internal accounts. There is no separate login or public API for those clients yet.
 
 ```sh
 docker compose run --rm -T test
@@ -127,4 +127,4 @@ docker compose run --rm -T test gofmt -l cmd internal
 docker compose -f compose.web.yaml run --rm -T ui sh -ec 'npm ci && npm test && npm run build'
 ```
 
-The test service uses temporary databases and local HTTP servers. It does not mount production data or receive bot credentials.
+Integration and import-boundary tests live in `internal/tests/{ledger,telegram,architecture}`. The test service uses temporary databases and local HTTP servers. It does not mount production data or receive bot credentials.
