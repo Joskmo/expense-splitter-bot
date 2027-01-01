@@ -135,7 +135,7 @@ func (r request) events(page int) error {
 func (r request) eventAction(verb, data string) error {
 	var owner bool
 	switch verb {
-	case "invite", "manual", "manage", "ttl", "currency":
+	case "invite", "manual", "manage", "ttl", "currency", "receipts":
 		owner = true
 	case "open", "people", "spend", "scan", "privacy", "balance", "history":
 	default:
@@ -149,7 +149,7 @@ func (r request) eventAction(verb, data string) error {
 	if paged {
 		var ok bool
 		page, ok = pageNumber(suffix)
-		if !ok || (verb != "people" && verb != "manual" && verb != "history") {
+		if !ok || (verb != "people" && verb != "manual" && verb != "history" && verb != "receipts") {
 			return r.stale()
 		}
 	}
@@ -189,6 +189,8 @@ func (r request) eventAction(verb, data string) error {
 		return r.balance(e)
 	case "history":
 		return r.historyPage(e, page)
+	case "receipts":
+		return r.historyList(e, page, true, "")
 	}
 	return r.stale()
 }

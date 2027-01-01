@@ -13,12 +13,13 @@ import (
 const historyDetailPageSize = 5
 
 type historyLabels struct {
-	expense, payer, recorded, share, oldShare, items string
-	edit, remove, restore, changes, details          string
-	prev, next, back                                 string
-	deleted, deletedNote, noChanges, revertButton    string
-	changed, edited, restored, reverted, commentEdit string
-	legacySplit, legacyReceipt, unknownMember        string
+	expense, payer, recorded, share, oldShare, items     string
+	edit, remove, restore, changes, details              string
+	prev, next, back                                     string
+	deleted, deletedNote, noChanges, revertButton        string
+	changed, edited, restored, reverted, commentEdit     string
+	legacySplit, legacyReceipt, unknownMember            string
+	allReceipts, allExpenses, backToReceipts, noReceipts string
 }
 
 var historyEN = historyLabels{
@@ -32,6 +33,7 @@ var historyEN = historyLabels{
 	legacySplit:   "Older expense: edits use the recorded shares because no split was saved.",
 	legacyReceipt: "Original receipt rows or quantities may be missing. Only saved portions can be edited.",
 	unknownMember: "Unknown participant",
+	allReceipts:   "All receipts", allExpenses: "All expenses", backToReceipts: "Back to receipts", noReceipts: "No receipts yet.",
 }
 
 var historyRU = historyLabels{
@@ -45,6 +47,7 @@ var historyRU = historyLabels{
 	legacySplit:   "Старый расход: при изменении используются прежние доли, так как схема деления не сохранена.",
 	legacyReceipt: "Исходные позиции или количества могли не сохраниться. Изменить можно только сохранённые части.",
 	unknownMember: "Неизвестный участник",
+	allReceipts:   "Все чеки", allExpenses: "Все расходы", backToReceipts: "К чекам", noReceipts: "Чеков пока нет.",
 }
 
 func (r request) historyLabels() *historyLabels {
@@ -116,7 +119,10 @@ func (r request) expenseDetail(e *domain.Event, v revision, page int, notice str
 			rows = append(rows, append(d.button(labels.edit, revEdit, page), d.button(labels.remove, revDelete, 0)...))
 		}
 	}
-	return r.show(d, strings.TrimSpace(text.String()), append(rows, d.button(labels.changes, revChanges, 0), r.historyBack(e.ID, v.from))...)
+	if r.canPurgeReceipt(e, x) {
+		rows = append(rows, r.purgeButton(d))
+	}
+	return r.show(d, strings.TrimSpace(text.String()), append(rows, d.button(labels.changes, revChanges, 0), r.historyBack(e.ID, v))...)
 }
 
 func (r request) expenseChanges(e *domain.Event, v revision, page int) error {
@@ -187,13 +193,13 @@ func (r request) expenseChanges(e *domain.Event, v revision, page int) error {
 		}
 	}
 	rows = r.historyPager(rows, d, revChanges, page, lastPage)
-	return r.show(d, strings.TrimSpace(text.String()), append(rows, d.button(labels.details, revDetail, 0), r.historyBack(e.ID, v.from))...)
+	return r.show(d, strings.TrimSpace(text.String()), append(rows, d.button(labels.details, revDetail, 0), r.historyBack(e.ID, v))...)
 }
 
 func historyFind(e *domain.Event, key string) (*domain.Expense, int) {
 	for i := range e.Expenses {
 		if e.Expenses[i].Key == key {
-			return &e.Expenses[i], i + 1
+			return &e.Expenses[i], e.ExpenseNumbers()[i]
 		}
 	}
 	return nil, 0
@@ -201,7 +207,7 @@ func historyFind(e *domain.Event, key string) (*domain.Expense, int) {
 
 func historyDialogue(e *domain.Event, v revision) *dialogue {
 	return &dialogue{eventID: e.ID, currency: e.CurrencyCode(), revision: &revision{
-		key: v.key, version: v.version, from: v.from,
+		key: v.key, version: v.version, from: v.from, receiptsOnly: v.receiptsOnly,
 	}}
 }
 
@@ -220,8 +226,21 @@ func (r request) historyPager(rows [][]telegram.Button, d *dialogue, kind action
 	return rows
 }
 
-func (r request) historyBack(id string, page int) []telegram.Button {
-	return button(r.historyLabels().back, fmt.Sprintf("history:%s:%d", id, page))
+func (r request) historyBack(id string, v revision) []telegram.Button {
+	labels := r.historyLabels()
+	label := labels.back
+	if v.receiptsOnly {
+		label = labels.backToReceipts
+	}
+	return button(label, historyListCallback(id, v.from, v.receiptsOnly))
+}
+
+func historyListCallback(id string, page int, receiptsOnly bool) string {
+	verb := "history"
+	if receiptsOnly {
+		verb = "receipts"
+	}
+	return fmt.Sprintf("%s:%s:%d", verb, id, page)
 }
 
 func historyMemberName(e *domain.Event, id int, labels *historyLabels) string {

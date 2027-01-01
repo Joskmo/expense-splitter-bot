@@ -40,7 +40,7 @@ The user limit does not cap recognition costs. Successful itemized QR lookup ski
 
 ## Split a trip
 
-1. Create a new event. The initial currency comes from the region in the organizer’s Telegram language tag, or the likely region for that language. The fallback is USD. Check the currency displayed on the event screen: the owner can change it with a three-letter ISO 4217 code **before the first expense**. Changing the interface language does not change the currency. Older events with no currency field retain RUB.
+1. Create a new event. The initial currency comes from the region in the organizer’s Telegram language tag, or the likely region for that language. The fallback is USD. Check the currency displayed on the event screen: the owner can change it with a three-letter ISO 4217 code **while expense history is empty**. Changing the interface language does not change the currency. Older events with no currency field retain RUB.
 2. Invite each friend by name. Send their one-time link privately. The first eligible user to redeem it takes that seat. New links last seven days by default, configurable from 1 to 365 days. Reissuing a link invalidates the previous one. Invited friends count in splits immediately, even before joining. Expiration does not remove a seat.
 3. For a guest without Telegram, select the person responsible for their share. For example, if you pay `90 dinner` in a EUR event with one friend and their guest, the friend owes you 60 EUR. Removing a payer also removes their guests from future splits. Membership changes alone do not recalculate past shares.
 4. Enter what you paid as an amount and a required comment. You can also send the amount first, edit it and then send the comment. Both `.` and `,` mean a decimal separator, never a thousands separator. Precision follows the currency: `1200 taxi` for JPY, `12.50 lunch` for USD, `4.275 coffee` for KWD. Amounts are stored in integer minor units. Leftover units go to the earliest active seats in join-list order.
@@ -56,15 +56,21 @@ Use `/settings` to choose English, Russian or automatic language selection. The 
 
 > **Upgrading:** Back up `/data` first. An older bot would count deleted expenses again and could overwrite revision data when saving events. For rollback, use a separate copy of the pre-upgrade backup.
 
-Open **History → expense number → Edit**. Only the original payer can change, delete or restore a record while they remain a member. Event organizers cannot change another person’s expenses.
+Open **History → expense number → Edit**. Only the original payer can edit, temporarily remove or restore an expense while they remain a member.
 
 - **Receipt:** Tap a row to exclude or restore it. Use `−` and `+` to change how many units the group shares. **Edit** corrects a name, purchased quantity or net total for the whole line. To keep five of six bottles, press `−` once. Changing the purchased quantity to five would instead distribute the full line total across five bottles. In a saved receipt, typing row numbers adds to the existing exclusions. Before you confirm, the bot warns you if a previously excluded item will become visible to others.
 - **Manual entry:** Change the amount, comment or both. Tap **Save**, compare the old and new totals, then confirm. Cancelling or restarting discards only the draft.
 - **Delete and restore:** A confirmed deletion removes the expense from balances but keeps a marked record in History. **Restore** brings it back. **Changes** shows the author, UTC time and amounts before and after each change. Reverting to an earlier version adds a new entry to the log.
 
-New records preserve the original split, including who covered each guest. Revisions never redistribute an earlier purchase to new members. Older records lack the full split; where an equal split cannot be verified, the bot prorates the new amount using the original recorded shares. Currency stays locked even if all expenses are deleted because they can be restored.
+New records preserve the original split, including who covered each guest. Revisions never redistribute an earlier purchase to new members. Older records lack the full split; where an equal split cannot be verified, the bot prorates the new amount using the original recorded shares. Currency stays locked while history contains any records, including temporarily deleted expenses.
 
 SQLite keeps all saved receipt rows and previous versions, including excluded rows. Only the payer can access the full selection in the editor. Other participants see only included items and quantities. Editing does not call OpenAI. Rows and units omitted by older versions cannot be recovered.
+
+### All receipts and permanent deletion
+
+The organizer can select **History → All receipts** to browse receipts from everyone in the event, including temporarily deleted receipts but not manual entries. Private items stay hidden. The organizer cannot edit someone else's purchases.
+
+The payer or organizer can open a receipt and select **Delete permanently**. Check the number, payer and amount before confirming. The bot removes the receipt, all items and all revisions from the event, recalculates balances and cannot restore the record. Other expense numbers stay the same. The bot keeps the number and a hash of the update key to reject duplicate Telegram updates. This does not erase earlier Telegram messages, backups or data held by external services.
 
 ## Receipt processing and privacy
 

@@ -20,6 +20,9 @@ type Event struct {
 	Currency  string
 	Members   []Member
 	Expenses  []Expense
+
+	// PurgedExpenses maps removed one-based expense numbers to replay digests.
+	PurgedExpenses map[int]string `json:",omitempty"`
 }
 
 type Member struct {

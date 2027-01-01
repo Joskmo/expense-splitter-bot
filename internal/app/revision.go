@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
@@ -21,16 +22,23 @@ const (
 	revComment
 	revSave
 	revBackDraft
+	revPurge
+	revPurgeConfirm
 )
 
 type revision struct {
-	key         string
-	version     int
-	from        int
-	editorPage  int
-	draft       domain.ExpenseDraft
-	op          string
-	changeIndex int
+	key          string
+	version      int
+	from         int
+	receiptsOnly bool
+	editorPage   int
+	draft        domain.ExpenseDraft
+	op           string
+	changeIndex  int
+}
+
+func (v revision) location() revision {
+	return revision{key: v.key, version: v.version, from: v.from, receiptsOnly: v.receiptsOnly}
 }
 
 func (r request) revisionAction(d *dialogue, a action) error {
@@ -40,24 +48,35 @@ func (r request) revisionAction(d *dialogue, a action) error {
 	v := *d.revision
 	switch a.kind {
 	case revOpen:
-		e := r.loadEvent(d.eventID, false)
+		e := r.loadEvent(d.eventID, v.receiptsOnly)
 		if e == nil {
 			return r.revisionDenied()
 		}
-		if e.CurrencyCode() != d.currency || a.member < 0 || a.member >= len(e.Expenses) {
-			return r.revisionStale(e.ID)
+		if e.CurrencyCode() != d.currency || a.member <= 0 {
+			return r.revisionStale(e.ID, v.receiptsOnly)
 		}
-		x := &e.Expenses[a.member]
-		return r.expenseDetail(e, revision{key: x.Key, version: x.Version(), from: v.from}, 0, "")
+		// History buttons carry a stable number, not a position in Expenses.
+		i := slices.Index(e.ExpenseNumbers(), a.member)
+		if i < 0 {
+			return r.revisionStale(e.ID, v.receiptsOnly)
+		}
+		x := &e.Expenses[i]
+		if v.receiptsOnly && !x.IsReceipt() {
+			return r.revisionDenied()
+		}
+		v.key, v.version = x.Key, x.Version()
+		return r.expenseDetail(e, v.location(), 0, "")
 	case revConfirm:
 		return r.revisionConfirm(d.eventID, d.currency, v)
+	case revPurgeConfirm:
+		return r.confirmPurgeReceipt(d.eventID, d.currency, v)
 	}
 
 	e, x, err := r.revisionCurrent(d.eventID, d.currency, v)
 	if e == nil {
 		return err
 	}
-	location := revision{key: v.key, version: v.version, from: v.from}
+	location := v.location()
 	switch a.kind {
 	case revDetail:
 		return r.expenseDetail(e, location, a.member, "")
@@ -65,12 +84,14 @@ func (r request) revisionAction(d *dialogue, a action) error {
 		return r.expenseDetail(e, location, 0, "")
 	case revChanges:
 		return r.expenseChanges(e, location, a.member)
+	case revPurge:
+		return r.reviewPurgeReceipt(e, x, location)
 	}
 	if !r.revisionIsPayer(e, x) {
 		return r.revisionDenied()
 	}
 	if x.Deleted && a.kind != revRestore {
-		return r.revisionStale(e.ID)
+		return r.revisionStale(e.ID, v.receiptsOnly)
 	}
 	switch a.kind {
 	case revEdit:
@@ -95,7 +116,7 @@ func (r request) revisionAction(d *dialogue, a action) error {
 	case revSave:
 		return r.revisionReview(e, x, v)
 	}
-	return r.revisionStale(e.ID)
+	return r.revisionStale(e.ID, v.receiptsOnly)
 }
 
 func receiptEditorStartPage(lines []domain.ReceiptLine, detailPage int) int {
@@ -117,13 +138,16 @@ func receiptEditorStartPage(lines []domain.ReceiptLine, detailPage int) int {
 }
 
 func (r request) revisionCurrent(id, code string, v revision) (*domain.Event, *domain.Expense, error) {
-	e := r.loadEvent(id, false)
+	e := r.loadEvent(id, v.receiptsOnly)
 	if e == nil {
 		return nil, nil, r.revisionDenied()
 	}
 	x := revisionExpense(e, v.key)
 	if e.CurrencyCode() != code || x == nil || x.Version() != v.version {
-		return nil, nil, r.revisionStale(id)
+		return nil, nil, r.revisionStale(id, v.receiptsOnly)
+	}
+	if v.receiptsOnly && !x.IsReceipt() {
+		return nil, nil, r.revisionDenied()
 	}
 	return e, x, nil
 }
@@ -147,16 +171,24 @@ func (r request) revisionDenied() error {
 	return r.denied()
 }
 
-func (r request) revisionStale(id string) error {
+func (r request) revisionStale(id string, receiptsOnly bool) error {
 	r.clear()
-	return r.sayNew(r.m.stale, eventButton(r.m.history, "history", id))
+	return r.revisionRetry(id, receiptsOnly)
 }
 
-func (r request) revisionExpiredAction(id string) error {
-	if r.loadEvent(id, false) == nil {
+func (r request) revisionExpiredAction(id string, receiptsOnly bool) error {
+	if r.loadEvent(id, receiptsOnly) == nil {
 		return r.revisionDenied()
 	}
 	// An old callback must not invalidate the current keyboard or resume its draft.
+	return r.revisionRetry(id, receiptsOnly)
+}
+
+func (r request) revisionRetry(id string, receiptsOnly bool) error {
+	if receiptsOnly {
+		label := r.revisionText("Back to receipts", "К чекам")
+		return r.sayNew(r.m.stale, eventButton(label, "receipts", id))
+	}
 	return r.sayNew(r.m.stale, eventButton(r.m.history, "history", id))
 }
 
@@ -164,9 +196,18 @@ func (r request) revisionConfirm(id, code string, v revision) error {
 	// Consume the confirmation even if the repository or the reply fails.
 	r.clear()
 	var updated *domain.Event
-	err := r.updateEvent(id, false, func(e *domain.Event) error {
+	err := r.updateEvent(id, v.receiptsOnly, func(e *domain.Event) error {
 		if e.CurrencyCode() != code {
 			return domain.ErrCurrencyMismatch
+		}
+		if v.receiptsOnly {
+			x := revisionExpense(e, v.key)
+			if x == nil || x.Version() != v.version {
+				return domain.ErrExpenseStale
+			}
+			if !x.IsReceipt() {
+				return domain.ErrExpenseDenied
+			}
 		}
 		now := time.Now().UTC()
 		var changeErr error
@@ -189,12 +230,13 @@ func (r request) revisionConfirm(id, code string, v revision) error {
 
 	switch {
 	case err == nil:
-		v = revision{key: v.key, version: revisionExpense(updated, v.key).Version(), from: v.from, op: v.op}
-		return r.expenseDetail(updated, v, 0, r.revisionSuccess(v.op))
+		location := v.location()
+		location.version = revisionExpense(updated, v.key).Version()
+		return r.expenseDetail(updated, location, 0, r.revisionSuccess(v.op))
 	case errors.Is(err, errDenied), errors.Is(err, domain.ErrExpenseDenied):
 		return r.revisionDenied()
 	case errors.Is(err, domain.ErrExpenseStale), errors.Is(err, domain.ErrCurrencyMismatch):
-		return r.revisionExpiredAction(id)
+		return r.revisionExpiredAction(id, v.receiptsOnly)
 	case errors.Is(err, errInput):
 		e, _, replyErr := r.revisionCurrent(id, code, v)
 		if e == nil {
@@ -204,7 +246,7 @@ func (r request) revisionConfirm(id, code string, v revision) error {
 		if errors.Is(err, domain.ErrExpenseUnchanged) {
 			notice = r.revisionNoChanges()
 		}
-		return r.expenseDetail(e, revision{key: v.key, version: v.version, from: v.from}, 0, notice)
+		return r.expenseDetail(e, v.location(), 0, notice)
 	default:
 		return r.storageError()
 	}

@@ -56,7 +56,7 @@ func (r request) revisionManualText(d *dialogue, text string) error {
 		return r.revisionDenied()
 	}
 	if x.Deleted {
-		return r.revisionStale(e.ID)
+		return r.revisionStale(e.ID, v.receiptsOnly)
 	}
 	var invalid string
 	switch d.step {
@@ -93,7 +93,7 @@ func (r request) reviewRevision(id, code string, v revision) error {
 
 func (r request) revisionReview(e *domain.Event, x *domain.Expense, v revision) error {
 	if x.Deleted != (v.op == "restore") {
-		return r.revisionStale(e.ID)
+		return r.revisionStale(e.ID, v.receiptsOnly)
 	}
 	before := x.Draft()
 	after := before
@@ -113,23 +113,23 @@ func (r request) revisionReview(e *domain.Event, x *domain.Expense, v revision) 
 		consequence = r.revisionText("It will count in totals and balances again.", "Расход снова будет учитываться в итогах и балансе.")
 	case "revert":
 		if v.changeIndex < 0 || v.changeIndex >= len(x.Changes) || x.Changes[v.changeIndex].Kind == "restore" {
-			return r.revisionStale(e.ID)
+			return r.revisionStale(e.ID, v.receiptsOnly)
 		}
 		after = x.Changes[v.changeIndex].Before
 		title = r.revisionText("Revert to this earlier version?", "Вернуться к этой предыдущей версии?")
 	default:
-		return r.revisionStale(e.ID)
+		return r.revisionStale(e.ID, v.receiptsOnly)
 	}
 	if v.op == "edit" || v.op == "revert" {
 		if before.Amount == after.Amount && before.Comment == after.Comment && slices.Equal(before.Lines, after.Lines) {
 			if v.op == "edit" && len(after.Lines) == 0 {
 				return r.revisionManual(e.ID, e.CurrencyCode(), v, 0, r.revisionNoChanges())
 			}
-			return r.expenseDetail(e, revision{key: v.key, version: v.version, from: v.from}, 0, r.revisionNoChanges())
+			return r.expenseDetail(e, v.location(), 0, r.revisionNoChanges())
 		}
 	}
 	if v.op == "edit" && len(after.Lines) > 0 && after.Amount <= 0 {
-		return r.expenseDetail(e, revision{key: v.key, version: v.version, from: v.from}, 0, r.m.emptyReceipt)
+		return r.expenseDetail(e, v.location(), 0, r.m.emptyReceipt)
 	}
 
 	code := e.CurrencyCode()
