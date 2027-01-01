@@ -177,7 +177,16 @@ func TestScanContractQuotaDoesNotRetry(t *testing.T) {
 			t.Errorf("got %d requests for quota error, want 1", got)
 		}
 	}
-	for _, marker := range []string{"insufficient_quota", "billing_hard_limit_reached", "billing_not_active"} {
+	for _, marker := range []string{
+		"insufficient_quota",
+		"billing_hard_limit_reached",
+		"billing_not_active",
+		"organization_usage_limit_exceeded",
+		"organization_spend_limit_exceeded",
+		"project_spend_limit_exceeded",
+		"credit_balance_exhausted",
+		"api_key_spend_limit_exceeded",
+	} {
 		t.Run(marker+" in code", func(t *testing.T) {
 			check(t, http.StatusTooManyRequests, marker, "rate_limit_exceeded")
 		})
