@@ -2,12 +2,12 @@ package app
 
 import (
 	"context"
-	"database/sql"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/Joskmo/expense-splitter-bot/internal/access"
+	"github.com/Joskmo/expense-splitter-bot/internal/application"
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 )
 
@@ -27,7 +27,7 @@ func (r miniBusyRepo) Language(context.Context, int64) (string, error) {
 
 func (r miniBusyRepo) Get(_ context.Context, id string) (*domain.Event, error) {
 	if id != r.event.ID {
-		return nil, sql.ErrNoRows
+		return nil, application.ErrNotFound
 	}
 	return r.event, nil
 }
@@ -84,12 +84,15 @@ func TestMiniScanCompletionLock(t *testing.T) {
 					t.Fatalf("scan returned before reaching the scanner: %v", res.err)
 				}
 
-				b.mu.Lock()
+				lease, err := b.runtime.Users.Acquire(ctx, owner)
+				if err != nil {
+					t.Fatal(err)
+				}
 				close(scanner.finish)
 				// Run completion up to its lock wait (or return) before releasing or cancelling.
 				synctest.Wait()
 				if tc.cancel {
-					defer b.mu.Unlock()
+					defer lease.Release()
 					cancel()
 					select {
 					case res := <-done:
@@ -103,7 +106,7 @@ func TestMiniScanCompletionLock(t *testing.T) {
 				}
 
 				time.Sleep(100 * time.Millisecond)
-				b.mu.Unlock()
+				lease.Release()
 				select {
 				case res := <-done:
 					draft := res.out.Draft
