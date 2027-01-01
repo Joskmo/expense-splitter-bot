@@ -12,30 +12,43 @@ import (
 
 func (r request) home() error {
 	r.clear()
-	events, err := r.repo.List(r.ctx, r.u.UserID)
+	events, err := r.visibleEvents()
 	if err != nil {
 		return r.storageError()
 	}
-	text := r.m.home + "\n\n" + r.m.recentEvents
+	intro := r.m.home
+	eventText := r.m.recentEvents
 	if len(events) == 0 {
-		text = r.m.home + "\n\n" + r.m.homeEmpty
+		eventText = r.m.homeEmpty
 	}
 	rows := make([][]telegram.Button, 0, 5)
 	for _, e := range events[:min(3, len(events))] {
 		rows = append(rows, eventButton(line(e.Title), "open", e.ID))
 	}
-	rows = append(rows, button("➕ "+r.m.newEvent, "new"), []telegram.Button{
+	if r.guest {
+		status, hostButton := r.guestHome()
+		intro += "\n\n" + status
+		if len(events) == 0 {
+			eventText = r.m.noEvents
+		}
+		if len(hostButton) > 0 {
+			rows = append(rows, hostButton)
+		}
+	} else {
+		rows = append(rows, button("➕ "+r.m.newEvent, "new"))
+	}
+	rows = append(rows, []telegram.Button{
 		{Text: "📂 " + r.m.events, Data: "events"},
 		{Text: "⚙️ " + r.m.settings, Data: "settings"},
 	})
-	if r.isAdmin() {
+	if !r.guest && r.isAdmin() {
 		label := "Admin"
 		if r.m == &ru {
 			label = "Администрирование"
 		}
 		rows = append(rows, button(label, "admin"))
 	}
-	return r.show(nil, text, rows...)
+	return r.show(nil, intro+"\n\n"+eventText, rows...)
 }
 
 func (r request) homeButton() []telegram.Button { return button(r.m.homeLabel, "home") }
@@ -60,6 +73,10 @@ func (r request) setLanguage(lang string) error {
 }
 
 func (r request) createEvent(title string) error {
+	if r.guest {
+		r.clear()
+		return r.denied()
+	}
 	name := strings.TrimSpace(r.u.Name)
 	if name == "" {
 		name = r.m.owner
@@ -80,8 +97,22 @@ func (r request) createEvent(title string) error {
 	return r.eventView(e, "")
 }
 
-func (r request) events(page int) error {
+func (r request) visibleEvents() ([]domain.Event, error) {
 	events, err := r.repo.List(r.ctx, r.u.UserID)
+	if err != nil || !r.guest {
+		return events, err
+	}
+	var visible []domain.Event
+	for _, event := range events {
+		if r.allowsEvent(event.ID) {
+			visible = append(visible, event)
+		}
+	}
+	return visible, nil
+}
+
+func (r request) events(page int) error {
+	events, err := r.visibleEvents()
 	if err != nil {
 		return r.storageError()
 	}

@@ -192,7 +192,9 @@ func (s *Scanner) scanOnce(req *http.Request, code string, allowMissingCurrency 
 
 func quotaMarker(marker string) bool {
 	switch marker {
-	case "insufficient_quota", "billing_hard_limit_reached", "billing_not_active":
+	case "insufficient_quota", "billing_hard_limit_reached", "billing_not_active",
+		"organization_usage_limit_exceeded", "organization_spend_limit_exceeded",
+		"project_spend_limit_exceeded", "credit_balance_exhausted", "api_key_spend_limit_exceeded":
 		return true
 	default:
 		return false

@@ -38,7 +38,7 @@ func accessTestRequireClosed(t *testing.T, r contractReply) {
 
 func accessTestSetUser(t *testing.T, store access.Store, uid int64, blocked bool) {
 	t.Helper()
-	if err := store.SetUser(t.Context(), uid, blocked); err != nil {
+	if err := store.SetUser(t.Context(), uid, blocked, accessTestAdmin); err != nil {
 		t.Fatalf("set access for %d: %v", uid, err)
 	}
 }
@@ -160,7 +160,7 @@ func TestAccessInviteIsClaimedOnlyOnceByAnUnknownUser(t *testing.T) {
 	accessTestRequireUser(t, h.db, replay, false, false)
 }
 
-func TestAccessGateDoesNotConsumeAnEventInvitation(t *testing.T) {
+func TestEventInvitationGrantsAccessAndJoinsEvent(t *testing.T) {
 	h := newContractHarness(t)
 	h.bot = app.New(h.db, &h.wire, &h.scan, contractUsername, accessTestAdmin, h.db)
 	e, err := domain.NewEvent("a", "Private", contractOwner, "owner")
@@ -179,25 +179,15 @@ func TestAccessGateDoesNotConsumeAnEventInvitation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h.text(accessTestGuest, "/start "+token)
-	stored := h.event("a")
-	if _, joined := stored.MemberFor(accessTestGuest); joined {
-		t.Fatal("an event invitation admitted an unknown user to the event")
+	adminTestOK(t, h.text(accessTestGuest, "/start "+token))
+	if _, joined := h.event(e.ID).MemberFor(accessTestGuest); !joined {
+		t.Fatal("claiming an event invitation did not join the new user to the event")
 	}
-	accessTestRequireUser(t, h.db, accessTestGuest, false, false)
-
-	payload := accessTestSeedInvite(t, h.db)
-	h.text(accessTestGuest, "/start "+payload)
 	accessTestRequireUser(t, h.db, accessTestGuest, true, false)
-	stored = h.event("a")
-	if _, joined := stored.MemberFor(accessTestGuest); joined {
-		t.Fatal("claiming an access invitation joined the user to the event")
-	}
-
-	h.text(accessTestGuest, "/start "+token)
-	stored = h.event("a")
-	if _, joined := stored.MemberFor(accessTestGuest); !joined {
-		t.Fatal("the original event invitation no longer works after access was granted")
+	menu := h.text(accessTestGuest, "/menu")
+	adminTestMenu(t, menu, false, false)
+	if !accessTestHasButton(menu, "open:"+e.ID) {
+		t.Fatalf("guest menu missing joined event %q: %+v", e.ID, menu.buttons)
 	}
 }
 

@@ -18,15 +18,21 @@ Open the bot shown in the logs and send `/start`. Run one polling instance per b
 
 ## Private access
 
-Before starting, set `TG_ADMIN_ID` in `.env` to the sole administrator’s numeric Telegram user ID, not a handle or group ID. The bot refuses to start without a valid ID. **Only the administrator has access by default**, including on upgrade. Back up the data volume before upgrading: SQLite migrates automatically to schema version 2. Existing events and expenses remain intact, but previous participants need access too.
+Set `TG_ADMIN_ID` in `.env` to the sole administrator’s numeric Telegram user ID. The bot refuses to start without a valid ID. Back up the data volume before upgrading. The SQLite schema v3 migration preserves events, expenses and existing grants. Legacy membership alone does not grant access.
 
 Open `/admin` in a private chat or use the administrator button in `/menu`:
 
 - **Personal link** binds the invitation to a Telegram ID. Prefer this if a link might be forwarded. A friend can send `/start` to see their own ID.
-- **Invite** issues a link for the first eligible new user to open it and press Start. Share privately. Both kinds expire after seven days, work once and can be revoked while pending. Only a hash is stored; keep the original message or issue a replacement.
+- **Invite** issues a one-use organizer link. An existing guest can also use it. Share privately. Both admin links expire after seven days and can be revoked while pending. Only a hash is stored.
 - **Add by ID** grants access directly after confirmation. Use **Users** to block or restore access. A new invitation cannot override a block. Blocking does not remove someone from events or change their debts.
 
-Bot access and event invitations are independent. Grant bot access first, then share a separate event link. A friend who opened the event link first can open it again after admission. The bot administrator does not gain access to other people’s events.
+**An event link grants guest access to that event only.** Press Start to record expenses, submit receipts and see participants, history and balances. Another event requires another invitation. Guests cannot create events or invite friends. Removing a guest from their final event releases the slot. Organizers retain their existing rights when joining an event. No link overrides a block.
+
+**Becoming an organizer.** A guest can request hosting rights from `/menu`. The administrator opens `/admin` → **Users**, selects the person, taps **Approve** and confirms. The guest can then create events and invite friends from `/menu`. A personal admin invitation also upgrades a guest. Hosting does not grant admin privileges.
+
+The `/admin` panel shows occupancy across **50 active Telegram accounts**, including the administrator, organizers and guests. Each account counts once across all events. Pending invitations, manual participants and blocked users do not take a slot. At capacity, new grants and restorations stop, but existing users can still join events or become organizers. An unused link can be retried after a slot opens if it has not expired.
+
+The user limit does not cap recognition costs. Successful itemized QR lookup skips OpenAI. Image recognition can incur paid retries. When the API reports an exhausted budget, the bot stops retrying and offers manual entry.
 
 ## Getting around
 

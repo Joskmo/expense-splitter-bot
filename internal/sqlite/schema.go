@@ -46,6 +46,18 @@ CREATE TABLE access_invites (
 PRAGMA user_version = 2;
 `
 
+const schemaV3 = `
+ALTER TABLE access_users ADD COLUMN guest INTEGER NOT NULL DEFAULT 0 CHECK (guest IN (0, 1));
+ALTER TABLE access_users ADD COLUMN requested INTEGER NOT NULL DEFAULT 0 CHECK (requested IN (0, 1));
+CREATE TABLE guest_events (
+    user_id INTEGER NOT NULL REFERENCES access_users(user_id) ON DELETE CASCADE,
+    event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, event_id)
+);
+CREATE INDEX guest_events_event ON guest_events(event_id);
+PRAGMA user_version = 3;
+`
+
 func (s *Store) migrate(ctx context.Context) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		var version int
@@ -59,9 +71,14 @@ func (s *Store) migrate(ctx context.Context) error {
 			}
 			fallthrough
 		case 1:
-			_, err := tx.ExecContext(ctx, schemaV2)
-			return err
+			if _, err := tx.ExecContext(ctx, schemaV2); err != nil {
+				return err
+			}
+			fallthrough
 		case 2:
+			_, err := tx.ExecContext(ctx, schemaV3)
+			return err
+		case 3:
 			return nil
 		default:
 			return fmt.Errorf("unsupported schema version %d", version)

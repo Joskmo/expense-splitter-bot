@@ -39,7 +39,7 @@ func addAccessTestInvite(t *testing.T, s *sqlite.Store, hash string, target int6
 
 func checkAccessRedemption(t *testing.T, s *sqlite.Store, hash string, uid int64, name string, want bool) {
 	t.Helper()
-	got, err := s.Redeem(t.Context(), hash, uid, name, accessTestNow)
+	got, err := s.Redeem(t.Context(), hash, uid, name, accessTestNow, 999999)
 	if err != nil || got != want {
 		t.Fatalf("Redeem(user=%d) = (%t, %v), want (%t, nil)", uid, got, err, want)
 	}
@@ -86,7 +86,7 @@ func TestAccessInviteLifecycle(t *testing.T) {
 	checkAccessRedemption(t, s, bound, 11, "Ari", true)
 	checkAccessUser(t, s, access.User{ID: 11, Name: "Ari"}, true)
 
-	if err := s.SetUser(ctx, 33, true); err != nil {
+	if err := s.SetUser(ctx, 33, true, 999999); err != nil {
 		t.Fatal(err)
 	}
 	blocked, found, err := s.User(ctx, 33)
@@ -120,12 +120,12 @@ func TestAccessListsSurviveReopen(t *testing.T) {
 		addAccessTestInvite(t, s, seed, 0, expires)
 		checkAccessRedemption(t, s, seed, 50, "Named", true)
 		for _, blocked := range []bool{true, false, true} {
-			if err := s.SetUser(ctx, 50, blocked); err != nil {
+			if err := s.SetUser(ctx, 50, blocked, 999999); err != nil {
 				t.Fatal(err)
 			}
 			checkAccessUser(t, s, access.User{ID: 50, Name: "Named", Blocked: blocked}, true)
 		}
-		if err := s.SetUser(ctx, 10, false); err != nil {
+		if err := s.SetUser(ctx, 10, false, 999999); err != nil {
 			t.Fatal(err)
 		}
 		users, err := s.Users(ctx)
@@ -175,7 +175,7 @@ func TestAccessConcurrentRedemptionGrantsOnlyOneUser(t *testing.T) {
 	for _, uid := range []int64{101, 202} {
 		go func(uid int64) {
 			<-start
-			ok, err := s.Redeem(ctx, hash, uid, "Claimant", accessTestNow)
+			ok, err := s.Redeem(ctx, hash, uid, "Claimant", accessTestNow, 999999)
 			results <- result{uid, ok, err}
 		}(uid)
 	}

@@ -33,9 +33,11 @@ func hasAccessStore(store access.Store) bool {
 
 func (r request) isAdmin() bool { return r.u.UserID > 0 && r.u.UserID == r.adminID }
 
-// admit returns true only when normal routing may continue. An access start
-// is handled here, never by event invitation routing.
-func (r request) admit() (bool, error) {
+func (r request) allowsEvent(id string) bool { return !r.guest || r.scopes[id] }
+
+// admit sets the request's role and handles both kinds of invitation before
+// normal routing. Only admitted users may continue to that routing.
+func (r *request) admit() (bool, error) {
 	allowed := r.isAdmin()
 	if !allowed {
 		user, found, err := r.acl.User(r.ctx, r.u.UserID)
@@ -47,32 +49,58 @@ func (r request) admit() (bool, error) {
 			return false, r.accessBlocked()
 		}
 		allowed = found
+		if found && user.Guest {
+			ids, err := r.acl.GuestEvents(r.ctx, r.u.UserID)
+			if err != nil {
+				return false, r.accessError()
+			}
+			r.guest, r.hostRequested = true, user.Requested
+			r.scopes = make(map[string]bool, len(ids))
+			for _, id := range ids {
+				r.scopes[id] = true
+			}
+			if d := r.steps[r.u.UserID]; d != nil && d.eventID != "" && !r.allowsEvent(d.eventID) {
+				r.clear()
+			}
+		}
 	}
 
 	payload := r.startPayload()
-	prefixed := strings.HasPrefix(payload, access.Prefix)
-	if !prefixed || len(payload) != len(access.Prefix)+inviteTokenSize {
+	if payload == "" {
 		if allowed {
 			return true, nil
 		}
 		r.clear()
-		return false, r.accessRequired(prefixed && len(payload) != inviteTokenSize)
+		return false, r.accessRequired()
 	}
 
 	r.clear()
 	if !validToken(payload) {
-		return false, r.accessRequired(true)
+		return false, r.invalidInvite(allowed)
 	}
-	if !allowed {
-		redeemed, err := r.acl.Redeem(r.ctx, domain.Hash(payload), r.u.UserID, r.u.Name, time.Now())
-		if err != nil {
-			return false, r.accessError()
-		}
-		if !redeemed {
-			return false, r.accessRequired(true)
-		}
+	switch {
+	case len(payload) == inviteTokenSize:
+		return false, r.claimInvite(payload, allowed)
+	case len(payload) == len(access.Prefix)+inviteTokenSize && strings.HasPrefix(payload, access.Prefix):
+		return false, r.redeemAccessInvite(payload, allowed)
+	default:
+		return false, r.invalidInvite(allowed)
 	}
-	return false, r.home()
+}
+
+func (r request) redeemAccessInvite(payload string, allowed bool) error {
+	if allowed && !r.guest {
+		return r.home()
+	}
+	redeemed, err := r.acl.Redeem(r.ctx, domain.Hash(payload), r.u.UserID, r.u.Name, time.Now(), r.adminID)
+	if err != nil {
+		return r.inviteFailure(err, allowed)
+	}
+	if !redeemed {
+		return r.invalidInvite(allowed)
+	}
+	r.guest, r.hostRequested, r.scopes = false, false, nil
+	return r.home()
 }
 
 func (r request) startPayload() string {
@@ -93,22 +121,33 @@ func (r request) startPayload() string {
 	return ""
 }
 
-func (r request) accessRequired(invalid bool) error {
-	text := "You need an invitation to use this bot. Your Telegram ID: %d. Ask the administrator for an access invite, then open it in this private chat."
-	if localized("", r.u.Language) == &ru {
-		text = "Для доступа к боту нужно приглашение. Ваш ID в Telegram: %d. Попросите администратора прислать ссылку-приглашение и откройте её в этом личном чате."
-		if invalid {
-			text = "Эта ссылка-приглашение недействительна или недоступна для вас. " + text
-		}
-	} else if invalid {
-		text = "This invite is invalid or unavailable to you. " + text
+func (r request) accessRequired() error {
+	return r.say(fmt.Sprintf(r.m.accessRequired, r.u.UserID))
+}
+
+func (r request) invalidInvite(allowed bool) error {
+	if allowed {
+		return r.say(r.m.badInvite, r.homeButton())
 	}
-	return r.say(fmt.Sprintf(text, r.u.UserID))
+	return r.say(r.m.badInvite)
+}
+
+func (r request) inviteFailure(err error, allowed bool) error {
+	switch {
+	case errors.Is(err, access.ErrFull):
+		return r.say(fmt.Sprintf(r.m.accessFull, access.MaxUsers))
+	case errors.Is(err, access.ErrBlocked):
+		return r.accessBlocked()
+	case errors.Is(err, access.ErrInvalidInvite):
+		return r.invalidInvite(allowed)
+	default:
+		return r.accessError()
+	}
 }
 
 func (r request) accessBlocked() error {
 	text := "Your access is blocked. Contact the administrator and provide your Telegram ID: %d."
-	if localized("", r.u.Language) == &ru {
+	if r.m == &ru {
 		text = "Ваш доступ заблокирован. Обратитесь к администратору и сообщите ваш ID в Telegram: %d."
 	}
 	return r.say(fmt.Sprintf(text, r.u.UserID))

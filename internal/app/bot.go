@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Joskmo/expense-splitter-bot/internal/access"
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
@@ -19,7 +20,7 @@ type Repository interface {
 	Update(context.Context, string, func(*domain.Event) error) error
 	Language(context.Context, int64) (string, error)
 	SetLanguage(context.Context, int64, string) error
-	FindInvite(context.Context, string) (string, error)
+	ClaimEvent(ctx context.Context, token string, uid int64, name string, now time.Time, adminID int64) (*domain.Event, error)
 }
 
 type Messenger interface {
@@ -114,6 +115,9 @@ type request struct {
 	u             telegram.Update
 	m             *messages
 	editMessageID int64
+	guest         bool
+	hostRequested bool
+	scopes        map[string]bool
 }
 
 var (
@@ -174,6 +178,10 @@ func (r request) route() error {
 	if r.u.Text != "" && d != nil {
 		switch d.step {
 		case titleStep:
+			if r.guest {
+				r.clear()
+				return r.denied()
+			}
 			return r.createEvent(text)
 		case inviteStep, manualStep:
 			return r.addPerson(d, text)
@@ -203,19 +211,11 @@ func (r request) command(text string) error {
 	}
 	switch command {
 	case "/start":
-		switch len(args) {
-		case 1:
+		if len(args) == 1 {
 			return r.home()
-		case 2:
-			r.clear()
-			if len(args[1]) != inviteTokenSize {
-				return r.say(r.m.badInvite, r.homeButton())
-			}
-			return r.claimInvite(args[1])
-		default:
-			r.clear()
-			return r.say(r.m.badInvite, r.homeButton())
 		}
+		r.clear()
+		return r.invalidInvite(true)
 	case "/cancel", "/menu":
 		return r.home()
 	case "/events":
@@ -240,7 +240,13 @@ func (r request) callback(data string) error {
 	case "home":
 		return r.home()
 	case "new":
+		if r.guest {
+			r.clear()
+			return r.denied()
+		}
 		return r.show(&dialogue{step: titleStep}, r.m.askTitle, r.homeButton())
+	case "host_request":
+		return r.requestHosting()
 	case "events":
 		return r.events(0)
 	case "settings":
@@ -294,6 +300,9 @@ func (r request) loadEvent(id string, owner bool) *domain.Event {
 }
 
 func (r request) canAccess(e *domain.Event, owner bool) bool {
+	if !r.allowsEvent(e.ID) || (owner && r.guest) {
+		return false
+	}
 	_, active := e.MemberFor(r.u.UserID)
 	return active && (!owner || e.Owner == r.u.UserID)
 }
