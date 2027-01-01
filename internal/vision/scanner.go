@@ -13,13 +13,14 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Joskmo/expense-splitter-bot/internal/application"
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 )
 
 var (
-	ErrQuota       = errors.New("receipt scanner quota exhausted")
-	ErrUnreadable  = errors.New("receipt is unreadable")
-	ErrUnavailable = errors.New("receipt scanner is unavailable")
+	ErrQuota       = application.ErrQuota
+	ErrUnreadable  = application.ErrUnreadable
+	ErrUnavailable = application.ErrUnavailable
 )
 
 const (
