@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { call } from './api';
-import { parseAmount, t, uid } from './kit';
-import type { Expense } from './types';
-import { EventFeedback, EventProgress, EventSubhead, eventMoney, useEventRequest } from './eventShared';
-import type { EventContext } from './eventShared';
+import { call } from '@/shared/api/client';
+import { parseAmount, t, uid } from '@/shared/lib/kit';
+import type { Expense } from '@/shared/api/contracts';
+import { EventFeedback, EventProgress, EventSubhead, eventMoney, useEventRequest } from '@/entities/event/eventShared';
+import type { EventContext } from '@/entities/event/eventShared';
 
 function decimalInput(amount: number, scale: number) {
   if (!scale) return String(amount);

@@ -1,10 +1,10 @@
 import { CalendarDays, ChevronRight, Pencil, ReceiptText, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { call } from './api';
-import { t } from './kit';
-import type { Draft, Expense, Lang } from './types';
-import { EventConfirm, EventFeedback, EventProgress, EventSubhead, eventMoney, seatName, useEventRequest } from './eventShared';
-import type { EventContext } from './eventShared';
+import { call } from '@/shared/api/client';
+import { t } from '@/shared/lib/kit';
+import type { Draft, Expense, Lang } from '@/shared/api/contracts';
+import { EventConfirm, EventFeedback, EventProgress, EventSubhead, eventMoney, seatName, useEventRequest } from '@/entities/event/eventShared';
+import type { EventContext } from '@/entities/event/eventShared';
 
 export type ExpenseFilter = 'active' | 'receipts' | 'deleted';
 

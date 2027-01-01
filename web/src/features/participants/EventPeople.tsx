@@ -1,9 +1,9 @@
 import { Link2, UserMinus, UserPlus, Users } from 'lucide-react';
 import { useState } from 'react';
-import { t } from './kit';
-import type { Member } from './types';
-import { EventConfirm, EventFeedback, EventProgress, eventMoney, seatName, useEventRequest } from './eventShared';
-import type { EventContext } from './eventShared';
+import { t } from '@/shared/lib/kit';
+import type { Member } from '@/shared/api/contracts';
+import { EventConfirm, EventFeedback, EventProgress, eventMoney, seatName, useEventRequest } from '@/entities/event/eventShared';
+import type { EventContext } from '@/entities/event/eventShared';
 
 type PeopleProps = EventContext & { onAdd: () => void; onInvite: (url: string) => void };
 type MemberAction = { action: 'kick' | 'reissue'; id: number };

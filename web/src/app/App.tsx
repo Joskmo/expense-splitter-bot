@@ -1,11 +1,11 @@
 import { ArrowLeft, Check, WalletCards } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { call, errorText, tg } from './api';
-import { EventView } from './EventView';
-import { Home } from './Home';
-import { t } from './kit';
-import { ReceiptEditor } from './ReceiptEditor';
-import type { Draft, EventData, Lang, Output } from './types';
+import { call, errorText, tg } from '@/shared/api/client';
+import { EventView } from '@/pages/event/EventView';
+import { Home } from '@/pages/home/Home';
+import { t } from '@/shared/lib/kit';
+import { ReceiptEditor } from '@/features/receipts/editor/ReceiptEditor';
+import type { Draft, EventData, Lang, Output } from '@/shared/api/contracts';
 
 type Target =
   | { action: 'list' }

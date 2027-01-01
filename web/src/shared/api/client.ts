@@ -1,4 +1,4 @@
-import type { ErrorCode, Input, Lang, Output } from './types';
+import type { ErrorCode, Input, Lang, Output } from './contracts';
 
 interface TelegramBackButton {
   isVisible: boolean;

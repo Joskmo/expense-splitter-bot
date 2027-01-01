@@ -1,10 +1,10 @@
 import { Copy, Share2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { t } from './kit';
-import type { Lang } from './types';
-import { EventFeedback, EventProgress, EventSubhead, useEventRequest } from './eventShared';
-import type { EventContext } from './eventShared';
+import { t } from '@/shared/lib/kit';
+import type { Lang } from '@/shared/api/contracts';
+import { EventFeedback, EventProgress, EventSubhead, useEventRequest } from '@/entities/event/eventShared';
+import type { EventContext } from '@/entities/event/eventShared';
 
 type ManageProps = EventContext & { onBack: () => void };
 

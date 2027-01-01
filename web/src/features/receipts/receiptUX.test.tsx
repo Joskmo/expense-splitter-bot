@@ -1,10 +1,10 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { EventScan } from "./EventScan";
-import { ReceiptEditor } from "./ReceiptEditor";
-import { reviewTotals } from "./receiptReview";
-import type { EventData, Draft } from "./types";
+import { EventScan } from "./scan/EventScan";
+import { ReceiptEditor } from "./editor/ReceiptEditor";
+import { reviewTotals } from "./model/receiptReview";
+import type { EventData, Draft } from "@/shared/api/contracts";
 
 const event: EventData = {
   id: "evt", title: "Dinner", currency: "RUB", scale: 2, total: 0, balance: 0,

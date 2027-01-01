@@ -1,4 +1,4 @@
-import type { Lang, Line } from './types';
+import type { Lang, Line } from '@/shared/api/contracts';
 
 // Match the server's per-amount limit, in minor units regardless of scale.
 const maxAmount = 1_000_000_000_000n;

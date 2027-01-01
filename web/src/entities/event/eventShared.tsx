@@ -1,8 +1,8 @@
 import { ArrowLeft, LoaderCircle } from 'lucide-react';
 import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react';
-import { call, errorText } from './api';
-import { money, t } from './kit';
-import type { EventData, Input, Lang, Output } from './types';
+import { call, errorText } from '@/shared/api/client';
+import { money, t } from '@/shared/lib/kit';
+import type { EventData, Input, Lang, Output } from '@/shared/api/contracts';
 
 export type EventContext = {
   event: EventData;
