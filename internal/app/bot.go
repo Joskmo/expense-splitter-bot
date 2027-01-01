@@ -279,12 +279,15 @@ func (r request) privateAction(data string) error {
 	}
 	a, ok := d.actions[data]
 	if !ok {
-		if d.revision != nil || (d.receipt != nil && d.receipt.revision != nil) {
-			return r.revisionExpiredAction(d.eventID)
+		if d.revision != nil {
+			return r.revisionExpiredAction(d.eventID, d.revision.receiptsOnly)
+		}
+		if d.receipt != nil && d.receipt.revision != nil {
+			return r.revisionExpiredAction(d.eventID, d.receipt.revision.receiptsOnly)
 		}
 		return r.stale()
 	}
-	if a.kind >= revOpen && a.kind <= revBackDraft {
+	if a.kind >= revOpen && a.kind <= revPurgeConfirm {
 		return r.revisionAction(d, a)
 	}
 	switch a.kind {

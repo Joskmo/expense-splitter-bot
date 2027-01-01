@@ -60,9 +60,26 @@ func (r request) expenseSaved(x domain.Expense, code string) string {
 }
 
 func (r request) historyPage(e *domain.Event, page int) error {
+	return r.historyList(e, page, false, "")
+}
+
+func (r request) historyList(e *domain.Event, page int, receiptsOnly bool, notice string) error {
 	const historyPageSize = 5
-	count := len(e.Expenses)
+	owner := r.canAccess(e, true)
+	if receiptsOnly && !owner {
+		return r.denied()
+	}
+	indices := make([]int, 0, len(e.Expenses))
+	for i := range e.Expenses {
+		if !receiptsOnly || e.Expenses[i].IsReceipt() {
+			indices = append(indices, i)
+		}
+	}
+	count := len(indices)
 	lastPage := max(0, count-1) / historyPageSize
+	if notice != "" {
+		page = min(max(0, page), lastPage)
+	}
 	if page < 0 || page > lastPage {
 		return r.stale()
 	}
@@ -70,38 +87,61 @@ func (r request) historyPage(e *domain.Event, page int) error {
 	var text strings.Builder
 	code := e.CurrencyCode()
 	labels := r.historyLabels()
-	fmt.Fprintf(&text, "%s (%s)\n", r.m.history, code)
-	if count == 0 {
-		text.WriteString(r.m.noExpenses)
-		return r.show(nil, text.String(), eventButton(r.m.spend, "spend", e.ID), r.backButton(e.ID))
+	title := r.m.history
+	if receiptsOnly {
+		title = labels.allReceipts
+	}
+	fmt.Fprintf(&text, "%s (%s)\n", title, code)
+	if notice != "" {
+		fmt.Fprintf(&text, "\n%s\n\n", notice)
 	}
 	if lastPage > 0 {
 		fmt.Fprintf(&text, r.expenseLabels().historyPage, page+1, lastPage+1)
 		text.WriteString("\n\n")
 	}
-	end := count - page*historyPageSize
-	start := max(0, end-historyPageSize)
-	d := &dialogue{eventID: e.ID, currency: code, revision: &revision{from: page}}
-	rows := make([][]telegram.Button, 0, end-start+2)
-	for i := end - 1; i >= start; i-- {
-		x := e.Expenses[i]
-		status := ""
-		if x.Deleted {
-			status = " · " + labels.deleted
+	var d *dialogue
+	var rows [][]telegram.Button
+	if count == 0 {
+		if receiptsOnly {
+			text.WriteString(labels.noReceipts)
+		} else {
+			text.WriteString(r.m.noExpenses)
+			rows = append(rows, eventButton(r.m.spend, "spend", e.ID))
 		}
-		fmt.Fprintf(&text, "#%d%s — %s — %s: %s\n", i+1, status, memberName(e, x.Payer), money(x.Amount, code), line(x.Comment))
-		label := fmt.Sprintf("#%d · %s%s", i+1, domain.FormatMoney(x.Amount, code), status)
-		rows = append(rows, d.button(label, revOpen, i))
+	} else {
+		d = &dialogue{eventID: e.ID, currency: code, revision: &revision{from: page, receiptsOnly: receiptsOnly}}
+		numbers := e.ExpenseNumbers()
+		end := count - page*historyPageSize
+		start := max(0, end-historyPageSize)
+		for pos := end - 1; pos >= start; pos-- {
+			i := indices[pos]
+			x, number := e.Expenses[i], numbers[i]
+			status := ""
+			if x.Deleted {
+				status = " · " + labels.deleted
+			}
+			fmt.Fprintf(&text, "#%d%s — %s — %s: %s\n", number, status, memberName(e, x.Payer), money(x.Amount, code), line(x.Comment))
+			label := fmt.Sprintf("#%d · %s%s", number, domain.FormatMoney(x.Amount, code), status)
+			rows = append(rows, d.button(label, revOpen, number))
+		}
 	}
 
 	var nav []telegram.Button
 	if page > 0 {
-		nav = append(nav, telegram.Button{Text: r.m.prev, Data: fmt.Sprintf("history:%s:%d", e.ID, page-1)})
+		nav = append(nav, telegram.Button{Text: r.m.prev, Data: historyListCallback(e.ID, page-1, receiptsOnly)})
 	}
 	if page < lastPage {
-		nav = append(nav, telegram.Button{Text: r.m.next, Data: fmt.Sprintf("history:%s:%d", e.ID, page+1)})
+		nav = append(nav, telegram.Button{Text: r.m.next, Data: historyListCallback(e.ID, page+1, receiptsOnly)})
 	}
-	return r.show(d, text.String(), append(rows, nav, r.backButton(e.ID))...)
+	if len(nav) != 0 {
+		rows = append(rows, nav)
+	}
+	if receiptsOnly {
+		rows = append(rows, eventButton(labels.allExpenses, "history", e.ID))
+	} else if owner {
+		rows = append(rows, eventButton(labels.allReceipts, "receipts", e.ID))
+	}
+	return r.show(d, text.String(), append(rows, r.backButton(e.ID))...)
 }
 
 func (r request) balance(e *domain.Event) error {

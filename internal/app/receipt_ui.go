@@ -121,7 +121,7 @@ func (r request) receiptAction(d *dialogue, a action) error {
 	case cancelReceipt:
 		r.clear()
 		if v := x.revision; v != nil {
-			return r.expenseDetail(e, revision{key: v.key, version: v.version, from: v.from}, 0, "")
+			return r.expenseDetail(e, v.location(), 0, "")
 		}
 		return r.eventAction("open", d.eventID)
 	case editReceipt:
