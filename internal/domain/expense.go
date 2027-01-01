@@ -4,17 +4,26 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 )
 
 var ErrDuplicate = errors.New("duplicate expense key")
 
 type Expense struct {
-	Key     string
-	Payer   int
-	Amount  int64
-	Comment string
-	Shares  map[int]int64
-	Items   []Item
+	Key       string
+	Payer     int
+	Amount    int64
+	Comment   string
+	Shares    map[int]int64
+	Items     []Item
+	Lines     []ReceiptLine
+	Split     []int
+	Changes   []ExpenseChange
+	Deleted   bool
+	CreatedAt time.Time
+
+	// LegacyShares stores the original allocation weights when Split is absent.
+	LegacyShares map[int]int64 `json:",omitempty"`
 }
 
 type Item struct {
@@ -29,9 +38,13 @@ type Transfer struct {
 }
 
 func (e *Event) Record(actor int64, key string, amount int64, comment string, items []Item) error {
+	return e.RecordDraft(actor, key, ExpenseDraft{Amount: amount, Comment: comment, Lines: fullReceiptLines(items)}, time.Now())
+}
+
+func (e *Event) RecordDraft(actor int64, key string, d ExpenseDraft, now time.Time) error {
 	payer, ok := e.MemberFor(actor)
 	if !ok {
-		return errors.New("payer must be an active linked member")
+		return ErrExpenseDenied
 	}
 	if strings.TrimSpace(key) == "" {
 		return errors.New("expense key is required")
@@ -41,51 +54,29 @@ func (e *Event) Record(actor int64, key string, amount int64, comment string, it
 			return ErrDuplicate
 		}
 	}
-	if amount < 1 || amount > maxAmount {
-		return errInvalidAmount
+	if err := d.validate(); err != nil {
+		return err
 	}
-	if strings.TrimSpace(comment) == "" || !validText(comment, 160) {
-		return errors.New("comment must have 1–160 characters")
-	}
-	if len(items) > 0 {
-		remaining := amount
-		for _, item := range items {
-			if strings.TrimSpace(item.Name) == "" || item.Amount <= 0 || item.Amount > remaining || !item.validQuantity() {
-				return errors.New("invalid expense item")
-			}
-			remaining -= item.Amount
-		}
-		if remaining != 0 {
-			return errors.New("items must sum to the expense amount")
-		}
+	items, err := d.includedItems()
+	if err != nil {
+		return err
 	}
 
-	var seats int64
-	for _, m := range e.Members {
-		if m.Active {
-			seats++
-		}
-	}
-	base, extra := amount/seats, amount%seats
-	shares := make(map[int]int64)
+	split := make([]int, 0, len(e.Members))
 	for _, m := range e.Members {
 		if !m.Active {
 			continue
-		}
-		share := base
-		if extra > 0 {
-			share++
-			extra--
 		}
 		responsible := m.ID
 		if m.Sponsor != 0 {
 			responsible = m.Sponsor
 		}
-		shares[responsible] += share
+		split = append(split, responsible)
 	}
 	e.Expenses = append(e.Expenses, Expense{
-		Key: key, Payer: payer.ID, Amount: amount, Comment: comment,
-		Shares: shares, Items: slices.Clone(items),
+		Key: key, Payer: payer.ID, Amount: d.Amount, Comment: d.Comment,
+		Shares: expenseShares(d.Amount, split), Items: items, Lines: slices.Clone(d.Lines),
+		Split: split, CreatedAt: now.UTC(),
 	})
 	return nil
 }
@@ -93,6 +84,9 @@ func (e *Event) Record(actor int64, key string, amount int64, comment string, it
 func (e *Event) Balances() map[int]int64 {
 	balances := make(map[int]int64)
 	for _, expense := range e.Expenses {
+		if expense.Deleted {
+			continue
+		}
 		balances[expense.Payer] += expense.Amount
 		for id, share := range expense.Shares {
 			balances[id] -= share

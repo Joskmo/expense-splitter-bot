@@ -67,6 +67,8 @@ const (
 	receiptEditItemStep
 	receiptEditNameStep
 	receiptEditQuantityStep
+	revisionAmountStep
+	revisionCommentStep
 )
 
 type actionKind uint8
@@ -92,6 +94,7 @@ type dialogue struct {
 	amount       int64
 	sponsor      int
 	receipt      *receipt
+	revision     *revision
 	receiptIndex int
 	nonce        string
 	actions      map[string]action
@@ -193,8 +196,10 @@ func (r request) route() error {
 			return r.manualExpense(d, text)
 		case receiptStep:
 			return r.excludeItems(d, text)
-		case receiptEditNameStep, receiptEditQuantityStep:
+		case receiptEditNameStep, receiptEditQuantityStep, receiptEditAmountStep:
 			return r.editReceiptText(d, r.u.Text)
+		case revisionAmountStep, revisionCommentStep:
+			return r.revisionManualText(d, text)
 		}
 	}
 	if r.u.Text != "" {
@@ -274,7 +279,13 @@ func (r request) privateAction(data string) error {
 	}
 	a, ok := d.actions[data]
 	if !ok {
+		if d.revision != nil || (d.receipt != nil && d.receipt.revision != nil) {
+			return r.revisionExpiredAction(d.eventID)
+		}
 		return r.stale()
+	}
+	if a.kind >= revOpen && a.kind <= revBackDraft {
+		return r.revisionAction(d, a)
 	}
 	switch a.kind {
 	case chooseSponsor, reissueInvite, askKick, confirmKick, inspectMember:

@@ -22,47 +22,62 @@ const (
 	editReceiptName
 	editReceiptQuantity
 	returnToReceipt
+	editReceiptAmount
 )
 
 type receiptLabels struct {
 	summary, total, included, hint, unitHint, empty, save, restore string
 	edit, chooseItem, name, quantity, askName, askQuantity, back   string
+	amount, askAmount, badAmount, badPortion                       string
+	draftHeader, draftUnitHint                                     string
 }
 
 var receiptEN = receiptLabels{
-	summary:     "Page %d of %d · Kept %d/%d lines",
-	total:       "Receipt total: %s %s",
-	included:    "Included amount: %s",
-	hint:        "Tap to toggle or text new exclusions (2, 3); 0 keeps all.",
-	unitHint:    "−/+ one unit · Tap number for whole row · Exclude: 2, 3 · Restore: 0",
-	empty:       "Include at least one item.",
-	save:        "Save %s %s",
-	restore:     "Restore all",
-	edit:        "Edit",
-	chooseItem:  "Choose an item to edit.",
-	name:        "Name",
-	quantity:    "Quantity",
-	askName:     "Enter the item name on one line (up to 80 characters).",
-	askQuantity: "How many units were purchased? Send a whole number, for example 6. The line total stays the same, and all units will be included again.",
-	back:        "Back",
+	summary:       "Page %d of %d · Kept %d/%d lines",
+	total:         "Receipt total: %s %s",
+	included:      "Included amount: %s",
+	hint:          "Tap to toggle or text new exclusions (2, 3); 0 keeps all.",
+	unitHint:      "−/+ one unit · Tap number for whole row · Exclude: 2, 3 · Restore: 0",
+	draftHeader:   "Editing an existing receipt. Send item numbers (2, 3) to add exclusions, tap a row to toggle it, or send 0 to restore all.",
+	draftUnitHint: "−/+ one unit · Tap number for whole row",
+	empty:         "Include at least one item.",
+	save:          "Save %s %s",
+	restore:       "Restore all",
+	edit:          "Edit",
+	chooseItem:    "Choose an item to edit.",
+	name:          "Name",
+	quantity:      "Quantity",
+	amount:        "Line total",
+	askName:       "Enter the item name on one line (up to 80 characters).",
+	askQuantity:   "How many units were purchased? Send a whole number, for example 6. All units are included again only if you change the quantity. The line total stays the same.",
+	askAmount:     "Enter the full discounted line total in %s, not the unit price.",
+	badAmount:     "Enter a valid positive amount. The line and receipt totals must be within the amount limit.",
+	badPortion:    "The selected units would round to zero. Enter a larger total or go back and include more units.",
+	back:          "Back",
 }
 
 var receiptRU = receiptLabels{
-	summary:     "Страница %d из %d · Учтено %d/%d строк",
-	total:       "Сумма чека: %s %s",
-	included:    "Сумма к учёту: %s",
-	hint:        "Нажмите на позицию или пришлите список исключений (2, 3); 0 — учесть всё.",
-	unitHint:    "−/+ по одной штуке · Номер — вся строка · 2, 3 — исключить · 0 — вернуть всё",
-	empty:       "Оставьте хотя бы одну позицию.",
-	save:        "Сохранить %s %s",
-	restore:     "Вернуть всё",
-	edit:        "Исправить",
-	chooseItem:  "Выберите позицию для исправления.",
-	name:        "Название",
-	quantity:    "Количество",
-	askName:     "Введите название товара в одну строку (до 80 символов).",
-	askQuantity: "Сколько штук купили по чеку? Отправьте целое число, например 6. Сумма строки не изменится, все штуки снова войдут в расчёт.",
-	back:        "Назад",
+	summary:       "Страница %d из %d · Учтено %d/%d строк",
+	total:         "Сумма чека: %s %s",
+	included:      "Сумма к учёту: %s",
+	hint:          "Нажмите на позицию или пришлите список исключений (2, 3); 0 — учесть всё.",
+	unitHint:      "−/+ по одной штуке · Номер — вся строка · 2, 3 — исключить · 0 — вернуть всё",
+	draftHeader:   "Редактирование сохранённого чека. Отправьте номера (2, 3), чтобы добавить позиции к исключениям. Нажмите на позицию, чтобы включить или исключить её, или отправьте 0, чтобы вернуть всё.",
+	draftUnitHint: "−/+ по одной штуке · Номер — вся строка",
+	empty:         "Оставьте хотя бы одну позицию.",
+	save:          "Сохранить %s %s",
+	restore:       "Вернуть всё",
+	edit:          "Исправить",
+	chooseItem:    "Выберите позицию для исправления.",
+	name:          "Название",
+	quantity:      "Количество",
+	amount:        "Сумма строки",
+	askName:       "Введите название товара в одну строку (до 80 символов).",
+	askQuantity:   "Сколько штук купили по чеку? Отправьте целое число, например 6. Все штуки снова войдут в расчёт, только если изменить количество. Сумма строки не изменится.",
+	askAmount:     "Введите полную сумму строки со скидкой в %s, а не цену за штуку.",
+	badAmount:     "Введите корректную положительную сумму. Суммы строки и чека не должны превышать лимит.",
+	badPortion:    "Сумма выбранного количества округляется до нуля. Введите большую сумму или вернитесь и учтите больше штук.",
+	back:          "Назад",
 }
 
 func (r request) receiptLabels() *receiptLabels {
@@ -73,10 +88,8 @@ func (r request) receiptLabels() *receiptLabels {
 }
 
 func (r request) receiptAction(d *dialogue, a action) error {
-	if d.receipt == nil {
-		return r.stale()
-	}
-	if ok, err := r.checkReceiptEvent(d.eventID, d.currency); !ok {
+	e, err := r.checkReceiptDraft(d)
+	if e == nil {
 		return err
 	}
 	x := *d.receipt
@@ -101,26 +114,32 @@ func (r request) receiptAction(d *dialogue, a action) error {
 		}
 		x.page = i
 		if d.step == receiptEditListStep {
-			return r.showReceiptEdit(d.eventID, d.currency, &x, receiptEditListStep, 0)
+			return r.showReceiptEdit(d.eventID, d.currency, &x, receiptEditListStep, 0, "")
 		}
 	case restoreReceiptItems:
 		x.restoreAll()
 	case cancelReceipt:
 		r.clear()
+		if v := x.revision; v != nil {
+			return r.expenseDetail(e, revision{key: v.key, version: v.version, from: v.from}, 0, "")
+		}
 		return r.eventAction("open", d.eventID)
 	case editReceipt:
-		return r.showReceiptEdit(d.eventID, d.currency, &x, receiptEditListStep, 0)
-	case chooseReceiptItem, editReceiptName, editReceiptQuantity:
+		return r.showReceiptEdit(d.eventID, d.currency, &x, receiptEditListStep, 0, "")
+	case chooseReceiptItem, editReceiptName, editReceiptQuantity, editReceiptAmount:
 		if i < 0 || i >= len(x.items) || i/receiptPageSize != x.page {
 			return r.stale()
 		}
 		s := receiptEditItemStep
-		if a.kind == editReceiptName {
+		switch a.kind {
+		case editReceiptName:
 			s = receiptEditNameStep
-		} else if a.kind == editReceiptQuantity {
+		case editReceiptQuantity:
 			s = receiptEditQuantityStep
+		case editReceiptAmount:
+			s = receiptEditAmountStep
 		}
-		return r.showReceiptEdit(d.eventID, d.currency, &x, s, i)
+		return r.showReceiptEdit(d.eventID, d.currency, &x, s, i, "")
 	case returnToReceipt:
 	default:
 		return r.stale()
@@ -152,8 +171,12 @@ func (r request) previewReceipt(id, code string, x *receipt) error {
 	includedText := domain.FormatMoney(included, code)
 
 	var text strings.Builder
+	hint, unitHint := labels.hint, labels.unitHint
+	if x.revision != nil {
+		text.WriteString(labels.draftHeader + "\n\n")
+		hint, unitHint = "", labels.draftUnitHint
+	}
 	fmt.Fprintf(&text, labels.summary+"\n\n", x.page+1, x.lastPage()+1, kept, count)
-	hint := labels.hint
 	start := x.page * receiptPageSize
 	for i := start; i < min(count, start+receiptPageSize); i++ {
 		item := x.items[i]
@@ -169,7 +192,7 @@ func (r request) previewReceipt(id, code string, x *receipt) error {
 			continue
 		}
 
-		hint = labels.unitHint
+		hint = unitHint
 		units := x.kept[i]
 		if x.excluded[i] {
 			units = 0
@@ -190,7 +213,9 @@ func (r request) previewReceipt(id, code string, x *receipt) error {
 	if changed {
 		fmt.Fprintf(&text, "\n"+labels.included, includedText)
 	}
-	text.WriteString("\n\n" + hint)
+	if hint != "" {
+		text.WriteString("\n\n" + hint)
+	}
 	if kept == 0 {
 		text.WriteString("\n" + labels.empty)
 	}

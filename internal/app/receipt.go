@@ -19,6 +19,7 @@ type receipt struct {
 	kept     []int // Positive counts are retained while a line is toggled off.
 	excluded []bool
 	page     int
+	revision *revision
 }
 
 type currencyScanner interface {
@@ -26,7 +27,7 @@ type currencyScanner interface {
 }
 
 func (r request) scanPhoto(d *dialogue) error {
-	if ok, err := r.checkReceiptEvent(d.eventID, d.currency); !ok {
+	if e, err := r.checkReceiptEvent(d.eventID, d.currency); e == nil {
 		return err
 	}
 	if r.scanner == nil {
@@ -54,7 +55,7 @@ func (r request) scanPhoto(d *dialogue) error {
 	if !validItems(items) {
 		return r.scanFailure(d, vision.ErrUnreadable)
 	}
-	if ok, err := r.checkReceiptEvent(d.eventID, d.currency); !ok {
+	if e, err := r.checkReceiptEvent(d.eventID, d.currency); e == nil {
 		return err
 	}
 	x := &receipt{updateID: r.u.ID, items: slices.Clone(items)}
@@ -62,16 +63,58 @@ func (r request) scanPhoto(d *dialogue) error {
 	return r.previewReceipt(d.eventID, d.currency, x)
 }
 
-func (r request) checkReceiptEvent(id, code string) (bool, error) {
+func (r request) checkReceiptEvent(id, code string) (*domain.Event, error) {
 	e := r.loadEvent(id, false)
 	if e == nil {
 		r.clear()
-		return false, r.denied()
+		return nil, r.denied()
 	}
 	if e.CurrencyCode() != code {
-		return false, r.currencyChanged(id)
+		return nil, r.currencyChanged(id)
 	}
-	return true, nil
+	return e, nil
+}
+
+func (r request) startReceiptRevision(id, code string, v revision) error {
+	lines := v.draft.Lines
+	x := &receipt{revision: &v, items: make([]domain.Item, len(lines))}
+	x.page = min(max(v.editorPage, 0), x.lastPage())
+	for i, row := range lines {
+		x.items[i] = row.Item
+	}
+	x.restoreAll()
+	for i, row := range lines {
+		if row.Kept == 0 {
+			x.excluded[i] = true
+		} else {
+			x.kept[i] = row.Kept
+		}
+	}
+	return r.previewReceipt(id, code, x)
+}
+
+func (r request) checkReceiptDraft(d *dialogue) (*domain.Event, error) {
+	if d.receipt == nil {
+		return nil, r.stale()
+	}
+	v := d.receipt.revision
+	if v == nil {
+		return r.checkReceiptEvent(d.eventID, d.currency)
+	}
+	e, x, err := r.revisionCurrent(d.eventID, d.currency, *v)
+	if e == nil {
+		r.clear()
+		return nil, err
+	}
+	if viewer, ok := e.MemberFor(r.u.UserID); !ok || viewer.ID != x.Payer {
+		r.clear()
+		return nil, r.denied()
+	}
+	if x.Deleted {
+		r.clear()
+		return nil, r.stale()
+	}
+	return e, nil
 }
 
 func (r request) scanFailure(d *dialogue, err error) error {
@@ -108,7 +151,7 @@ func validItems(items []domain.Item) bool {
 }
 
 func (r request) excludeItems(d *dialogue, text string) error {
-	if ok, err := r.checkReceiptEvent(d.eventID, d.currency); !ok {
+	if e, err := r.checkReceiptDraft(d); e == nil {
 		return err
 	}
 	excluded, ok := exclusions(text, len(d.receipt.items))
@@ -119,6 +162,11 @@ func (r request) excludeItems(d *dialogue, text string) error {
 	if text == "0" {
 		x.restoreAll()
 	} else {
+		if x.revision != nil {
+			for i, wasExcluded := range x.excluded {
+				excluded[i] = excluded[i] || wasExcluded
+			}
+		}
 		x.excluded = excluded
 	}
 	return r.previewReceipt(d.eventID, d.currency, &x)
@@ -188,10 +236,26 @@ func (r request) confirmReceipt(d *dialogue) error {
 		return r.stale()
 	}
 	x := d.receipt
-	items, amount, err := x.portions()
+	_, amount, err := x.portions()
 	if err != nil || amount == 0 {
 		return r.stale()
 	}
-	items = slices.DeleteFunc(items, func(item domain.Item) bool { return item.Amount == 0 })
-	return r.recordExpense(d, x.updateID, amount, r.m.receiptComment, items)
+	draft := domain.ExpenseDraft{Amount: amount, Comment: r.m.receiptComment, Lines: make([]domain.ReceiptLine, len(x.items))}
+	for i, item := range x.items {
+		draft.Lines[i].Item = item
+		if !x.excluded[i] {
+			draft.Lines[i].Kept = x.kept[i]
+		}
+	}
+	if x.revision != nil {
+		if e, err := r.checkReceiptDraft(d); e == nil {
+			return err
+		}
+		v := *x.revision
+		draft.Comment = v.draft.Comment
+		v.draft = draft
+		v.editorPage = x.page
+		return r.reviewRevision(d.eventID, d.currency, v)
+	}
+	return r.recordExpense(d, x.updateID, draft)
 }

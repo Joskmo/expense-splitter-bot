@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -17,7 +18,7 @@ func (r request) manualExpense(d *dialogue, text string) error {
 		if _, err := parseSpendAmount(text, d.currency); err == nil || !validExpenseComment(text) {
 			return r.askExpenseComment(d)
 		}
-		return r.recordExpense(d, r.u.ID, d.amount, text, nil)
+		return r.recordExpense(d, r.u.ID, domain.ExpenseDraft{Amount: d.amount, Comment: text})
 	}
 
 	input, comment := text, ""
@@ -29,7 +30,7 @@ func (r request) manualExpense(d *dialogue, text string) error {
 		return r.say(r.spendPrompt(d.currency), r.backButton(d.eventID))
 	}
 	if comment != "" {
-		return r.recordExpense(d, r.u.ID, amount, comment, nil)
+		return r.recordExpense(d, r.u.ID, domain.ExpenseDraft{Amount: amount, Comment: comment})
 	}
 
 	e := r.loadEvent(d.eventID, false)
@@ -51,14 +52,14 @@ func validExpenseComment(text string) bool {
 	return strings.TrimSpace(text) != "" && utf8.ValidString(text) && utf8.RuneCountInString(text) <= 160
 }
 
-func (r request) recordExpense(d *dialogue, updateID, amount int64, comment string, items []domain.Item) error {
+func (r request) recordExpense(d *dialogue, updateID int64, draft domain.ExpenseDraft) error {
 	var event *domain.Event
 	err := r.updateEvent(d.eventID, false, func(e *domain.Event) error {
 		if e.CurrencyCode() != d.currency {
 			return domain.ErrCurrencyMismatch
 		}
 		event = e
-		err := e.Record(r.u.UserID, strconv.FormatInt(updateID, 10), amount, comment, items)
+		err := e.RecordDraft(r.u.UserID, strconv.FormatInt(updateID, 10), draft, time.Now().UTC())
 		if err != nil && !errors.Is(err, domain.ErrDuplicate) {
 			return errInput
 		}
@@ -77,5 +78,5 @@ func (r request) recordExpense(d *dialogue, updateID, amount int64, comment stri
 		saved := event.Expenses[len(event.Expenses)-1]
 		return r.eventView(event, r.expenseSaved(saved, d.currency))
 	}
-	return r.eventView(event, fmt.Sprintf(r.m.savedExpense, money(amount, d.currency)))
+	return r.eventView(event, fmt.Sprintf(r.m.savedExpense, money(draft.Amount, d.currency)))
 }
