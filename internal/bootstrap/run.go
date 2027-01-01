@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Joskmo/expense-splitter-bot/internal/app"
-	"github.com/Joskmo/expense-splitter-bot/internal/sqlite"
-	"github.com/Joskmo/expense-splitter-bot/internal/telegram"
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/sqlite"
+	botapp "github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/bot"
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/client"
 )
 
 // Run starts the bot and serves the Mini App when configured.
@@ -33,7 +33,7 @@ func Run(ctx context.Context) error {
 	var miniListener net.Listener
 	if miniURL != "" {
 		// Validate before getMe; the live bot needs the username from that call.
-		if err := new(app.Bot).EnableMini(miniURL); err != nil {
+		if err := new(botapp.Bot).EnableMini(miniURL); err != nil {
 			return errMiniURL
 		}
 		var config net.ListenConfig
@@ -76,7 +76,7 @@ func Run(ctx context.Context) error {
 		return errors.New("Telegram getMe returned an invalid username")
 	}
 
-	bot := app.New(repo, tg, newReceiptScanner(), username, adminID, repo)
+	bot := botapp.New(repo, tg, newReceiptScanner(), username, adminID, repo)
 	if miniListener != nil {
 		if err := bot.EnableMini(miniURL); err != nil {
 			return errMiniURL

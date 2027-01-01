@@ -4,7 +4,7 @@ import (
 	"context"
 	"reflect"
 
-	"github.com/Joskmo/expense-splitter-bot/internal/access"
+	"github.com/Joskmo/expense-splitter-bot/internal/application/access"
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 )
 

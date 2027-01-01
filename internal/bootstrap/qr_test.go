@@ -10,8 +10,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/recognition/vision"
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
-	"github.com/Joskmo/expense-splitter-bot/internal/vision"
 	"github.com/makiuchi-d/gozxing"
 	"github.com/makiuchi-d/gozxing/qrcode"
 )

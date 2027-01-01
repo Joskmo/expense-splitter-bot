@@ -33,11 +33,3 @@ var (
 	ErrUnreadable  = errors.New("receipt is unreadable")
 	ErrDenied      = errors.New("event access denied")
 )
-
-// ChatDraft is the receipt data passed from a chat preview to the Mini App.
-type ChatDraft struct {
-	Currency string
-	Snapshot string
-	UpdateID int64
-	Lines    []domain.ReceiptLine
-}

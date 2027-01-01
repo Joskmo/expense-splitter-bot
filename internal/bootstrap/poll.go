@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Joskmo/expense-splitter-bot/internal/telegram"
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/client"
 )
 
 type pollEntry struct {
