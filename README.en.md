@@ -16,6 +16,27 @@ docker compose logs --tail 20 bot
 
 Open the bot shown in the logs and send `/start`. Run one polling instance per bot token, with no webhook. No inbound port is required. If the default subnet overlaps another network, set `BOT_SUBNET` to an unused subnet.
 
+## Telegram Mini App
+
+Chat remains fully usable. Tap **Events in app** in `/menu` or **Event overview** inside an event for history, transfers and statistics. The private chat snapshot reflects the time shown in UTC. If Telegram rejects the widget, the bot shows the ordinary overview instead.
+
+1. Send a receipt in chat, then tap **Open editor** on its preview. Keep the chat draft active until you save. No second scan is needed. The payer can also reopen a saved receipt from history.
+2. Search for a product, keep e.g. five of six bottles and select just the people sharing that row. All untargeted rows split as one total across everyone. Sponsored shares go to the original sponsor. Edits use the original group; legacy receipts without a seat snapshot do not offer targeting.
+3. Review the total and visible items before saving. Only the payer sees excluded rows. The administrator can review requests, approve organizers, block users and restore access in the app. Use `/admin` in chat to issue or revoke bot invitations.
+
+Scan a QR with Telegram’s camera where supported or paste the code. Neither option uses OCR. JPEG/PNG uploads are limited to 10 MiB and 16 megapixels. The app allows 5 photos per 10 minutes and 15 QR codes per minute per account, with at most two concurrent Mini App scans. These in-memory limits do not enforce a monthly spending cap.
+
+### Server setup
+
+Leaving `MINI_APP_URL` empty disables HTTP by default. For existing Traefik installations with the external `web` network, `websecure` entry point, `letsencrypt` resolver and DNS pointing to the server, replace the example hostname below. Before migrating, stop the old instance, back up `events` and transfer its data before starting. Never run two pollers with the same token.
+
+```sh
+MINI_APP_HOST=split.example.com docker compose -f compose.yaml -f compose.traefik.yaml up -d --build bot
+curl -fsS https://split.example.com/healthz
+```
+
+Persist `MINI_APP_HOST` in `.env` and use both Compose files for subsequent deployments. With a different reverse proxy set `MINI_APP_URL=https://split.example.com` without a trailing slash and route HTTPS to `bot:8080`. No host port is needed. Go serves the React/TypeScript build from `web` and verifies Telegram `initData` in `internal/mini`. A direct link does not authorize access. Reopen from chat after an hour. Keep authorization headers and request bodies out of logs.
+
 ## Private access
 
 Set `TG_ADMIN_ID` in `.env` to the sole administrator’s numeric Telegram user ID. The bot refuses to start without a valid ID. Back up the data volume before upgrading. The SQLite schema v3 migration preserves events, expenses and existing grants. Legacy membership alone does not grant access.
@@ -81,12 +102,13 @@ The payer or organizer can open a receipt and select **Delete permanently**. Che
 
 ## Storage and testing
 
-SQLite lives in the `events` volume at `/data/events.db`. Stop the bot before backing up the whole `/data` directory, including any WAL files. Use `docker compose down` without `-v` to retain data. Unconfirmed drafts are in memory. Scans are sequential, so a long scan can delay other users. For public access, plan API spending limits and abuse controls before sharing the bot widely.
+SQLite lives in the `events` volume at `/data/events.db`. Stop the bot before backing up the whole `/data` directory, including any WAL files. Use `docker compose down` without `-v` to retain data. Unconfirmed drafts are in memory. Chat updates are sequential, so a long scan can delay other users. For public access, plan API spending limits and abuse controls before sharing the bot widely.
 
 ```sh
 docker compose run --rm -T test
 docker compose run --rm -T test go vet ./...
 docker compose run --rm -T test gofmt -l cmd internal
+docker compose -f compose.web.yaml run --rm -T ui sh -ec 'npm ci && npm test && npm run build'
 ```
 
 The test service uses temporary databases and local HTTP servers. It does not mount production data or receive bot credentials. `internal/domain` implements the accounting rules; `internal/app` owns the dialogue and storage interfaces. `internal/sqlite`, `internal/telegram`, `internal/receipt`, `internal/fiscal` and `internal/vision` provide adapters and receipt routing. `cmd/bot` wires them together.
