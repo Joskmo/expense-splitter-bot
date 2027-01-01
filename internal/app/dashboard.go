@@ -64,19 +64,25 @@ func (r request) eventView(e *domain.Event, prefix string) error {
 	}
 
 	id := e.ID
-	rows := [][]telegram.Button{
-		{eventControl("➕ "+r.m.shortExpense, "spend", id), eventControl("📷 "+r.m.scan, "scan", id)},
-		{eventControl("⚖️ "+r.m.balance, "balance", id), eventControl("🧾 "+r.m.shortHistory, "history", id)},
-		eventButton("👥 "+r.m.shortPeople, "people", id),
-	}
+	var rows [][]telegram.Button
+	people := eventButton("👥 "+r.m.shortPeople, "people", id)
 	if e.Owner == r.u.UserID {
-		rows[2] = append(rows[2], eventControl("⚙ "+r.m.settings, "manage", id))
+		people = append(people, eventControl("⚙ "+r.m.settings, "manage", id))
 		if !hasLiveExpenses && active == 1 {
 			fmt.Fprintf(&text, "\n\n%s", r.m.inviteHint)
 			rows = append(rows, eventButton("🔗 "+r.m.invite, "invite", id))
 		}
 	}
+	spend := eventControl("➕ "+r.m.shortExpense, "spend", id)
+	scan := eventControl("📷 "+r.m.scan, "scan", id)
+	spend.Style, scan.Style = "primary", "primary"
+	rows = append(rows,
+		[]telegram.Button{spend, scan},
+		[]telegram.Button{eventControl("⚖️ "+r.m.balance, "balance", id), eventControl("🧾 "+r.m.shortHistory, "history", id)},
+		people,
+	)
 	if mini := r.miniButton(url.Values{"event": {id}}); len(mini) != 0 {
+		mini[0].Style = ""
 		label := r.revisionText("📊 Snapshot", "📊 Сводка")
 		rows = append(rows, append(mini, eventControl(label, "widget", id)))
 	}

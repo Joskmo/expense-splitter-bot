@@ -135,8 +135,12 @@ func (r request) revisionReview(e *domain.Event, x *domain.Expense, v revision) 
 	code := e.CurrencyCode()
 	v.draft.Lines = slices.Clone(v.draft.Lines)
 	d := &dialogue{eventID: e.ID, currency: code, revision: &v}
-	var rows [][]telegram.Button
-	rows = append(rows, d.button(r.revisionText("Confirm", "Подтвердить"), revConfirm, 0))
+	confirm := d.button(r.revisionText("Confirm", "Подтвердить"), revConfirm, 0)
+	confirm[0].Style = "success"
+	if v.op == "delete" {
+		confirm[0].Style = "danger"
+	}
+	rows := [][]telegram.Button{confirm}
 	if v.op == "edit" {
 		rows = append(rows, d.button(r.revisionText("Back to draft", "К черновику"), revBackDraft, 0))
 	}

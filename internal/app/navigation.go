@@ -25,6 +25,8 @@ func (r request) home() error {
 	for _, e := range events[:min(3, len(events))] {
 		rows = append(rows, eventButton(line(e.Title), "open", e.ID))
 	}
+	eventsButton := telegram.Button{Text: "📂 " + r.m.events, Data: "events"}
+	settingsButton := telegram.Button{Text: "⚙️ " + r.m.settings, Data: "settings"}
 	if r.guest {
 		status, hostButton := r.guestHome()
 		intro += "\n\n" + status
@@ -34,21 +36,21 @@ func (r request) home() error {
 		if len(hostButton) > 0 {
 			rows = append(rows, hostButton)
 		}
+		rows = append(rows, []telegram.Button{eventsButton, settingsButton})
 	} else {
-		rows = append(rows, button("➕ "+r.m.newEvent, "new"))
-	}
-	rows = append(rows, []telegram.Button{
-		{Text: "📂 " + r.m.events, Data: "events"},
-		{Text: "⚙️ " + r.m.settings, Data: "settings"},
-	})
-	if !r.guest && r.isAdmin() {
-		label := "Admin"
-		if r.m == &ru {
-			label = "Администрирование"
+		rows = append(rows, []telegram.Button{
+			{Text: "➕ " + r.m.newEvent, Data: "new", Style: "primary"},
+			eventsButton,
+		})
+		settings := []telegram.Button{settingsButton}
+		if r.isAdmin() {
+			label := r.revisionText("Admin", "Администрирование")
+			settings = append(settings, telegram.Button{Text: label, Data: "admin"})
 		}
-		rows = append(rows, button(label, "admin"))
+		rows = append(rows, settings)
 	}
 	if mini := r.miniButton(nil); len(mini) != 0 {
+		mini[0].Style = ""
 		rows = append(rows, mini)
 	}
 	return r.show(nil, intro+"\n\n"+eventText, rows...)
