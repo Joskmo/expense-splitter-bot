@@ -8,6 +8,7 @@ services:
       CHATGPT_API_KEY: ${CHATGPT_API_KEY:-}
       PROVERKACHEKA_TOKEN: ${PROVERKACHEKA_TOKEN:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-}
+      MINI_APP_URL: ${MINI_APP_URL:-}
       DB_PATH: /data/events.db
     volumes:
       - events:/data

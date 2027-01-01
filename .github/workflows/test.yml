@@ -32,3 +32,6 @@ jobs:
             fi
           '
           docker compose run --rm -T test go test -race -cover ./...
+
+      - name: Build bot image and test frontend
+        run: docker compose build bot
