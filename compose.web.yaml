@@ -1,0 +1,19 @@
+name: expense-splitter-web
+
+services:
+  ui:
+    image: node:24-alpine
+    working_dir: /app
+    network_mode: bridge
+    environment:
+      NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+      NPM_CONFIG_CACHE: /npm-cache
+    volumes:
+      - ./web:/app
+      - ui-node-modules:/app/node_modules
+      - ui-npm-cache:/npm-cache
+    command: ["npm", "run", "build"]
+
+volumes:
+  ui-node-modules:
+  ui-npm-cache:
