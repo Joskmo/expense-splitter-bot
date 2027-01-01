@@ -120,6 +120,7 @@ func (r request) expenseDetail(e *domain.Event, v revision, page int, notice str
 			if x.IsReceipt() {
 				if mini := r.miniButton(url.Values{"event": {e.ID}, "expense": {strconv.Itoa(number)}}); len(mini) != 0 {
 					rows = append(rows, mini)
+					r.card = miniCard{eventID: e.ID, expense: number, detail: d}
 				}
 			}
 		}

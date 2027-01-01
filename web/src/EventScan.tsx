@@ -1,18 +1,27 @@
-import { Camera, ImagePlus, Keyboard, Pencil, ShieldCheck } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { Camera, ChevronDown, ImagePlus, Keyboard, Pencil } from 'lucide-react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { call, tg } from './api';
 import { t } from './kit';
 import { acceptsPhoto, imagePayload, PhotoError } from './photo';
-import type { Draft } from './types';
+import type { Draft, Lang } from './types';
 import { EventFeedback, EventProgress, EventSubhead, useEventRequest } from './eventShared';
 import type { EventContext } from './eventShared';
+import './scan.css';
 
 type ScanProps = EventContext & { onBack: () => void; onManual: () => void; onEdit: (draft: Draft) => void };
 type ScanSource = { qr: string } | { file: File };
 
+function fileSize(bytes: number, lang: Lang) {
+  const format = (value: number) => new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(value);
+  if (bytes >= 1024 ** 2) return `${format(bytes / 1024 ** 2)} ${t(lang, 'МиБ', 'MiB')}`;
+  if (bytes >= 1024) return `${format(bytes / 1024)} ${t(lang, 'КиБ', 'KiB')}`;
+  return `${format(bytes)} ${t(lang, 'Б', 'B')}`;
+}
+
 export function EventScan(props: ScanProps) {
   const { event, lang, onBack, onManual, onEdit, onUpdate } = props;
   const request = useEventRequest();
+  const photoId = useId();
   const releaseReader = useRef<(() => void) | null>(null);
   const [qr, setQr] = useState('');
   const [file, setFile] = useState<File | null>(null);
@@ -84,14 +93,48 @@ export function EventScan(props: ScanProps) {
   }
 
   return (
-    <div className="stack">
+    <div className="event-scan stack">
       <EventSubhead lang={lang} title={t(lang, 'Добавить чек', 'Add a receipt')} onBack={onBack} />
-      <p className="event-privacy">
-        <ShieldCheck size={19} aria-hidden="true" />
-        {t(lang,
-          'На фото сначала ищем и считываем QR-код. Для чеков в RUB на proverkacheka.com могут быть отправлены только фискальные данные из QR-кода. Если не удалось получить список позиций, загруженное фото может быть отправлено в OpenAI. При сканировании или вставке QR-кода распознавание текста (OCR) не используется. Можно ввести расход вручную. Не загружайте фото с личными данными. Перед сохранением вы сможете проверить позиции.',
-          'For photos, we look for and read the QR code first. For receipts in RUB, only fiscal data from the QR code may be sent to proverkacheka.com. If we can’t get the item list, the uploaded photo may be sent to OpenAI. Scanning or pasting the QR code directly does not use OCR. You can enter the expense manually instead. Avoid uploading photos with personal information. You can review items before saving.')}
-      </p>
+      <section className="scan-photo panel stack" aria-label={t(lang, 'Фото чека', 'Receipt photo')}>
+        <label className="scan-picker">
+          <input className="sr-only" type="file" accept="image/png,image/jpeg,.png,.jpeg,.jpg"
+            aria-labelledby={`${photoId}-pick`}
+            aria-describedby={`${photoId}-limits ${photoId}-privacy${file ? ` ${photoId}-file` : ''}${photoErrorText ? ` ${photoId}-error` : ''}`}
+            aria-invalid={photoErrorText ? true : undefined} disabled={request.busy} onChange={(e) => {
+              const selected = e.currentTarget.files?.[0] ?? null;
+              const valid = selected !== null && acceptsPhoto(selected);
+              setFile(valid ? selected : null);
+              setFileError(selected && !valid ? t(lang, 'Выберите непустое изображение JPEG или PNG до 20 МиБ.', 'Choose a nonempty JPEG or PNG up to 20 MiB.') : '');
+              if (selected && !valid) e.currentTarget.value = '';
+              setMessage('');
+              request.clearError();
+            }} />
+          <span className="scan-picker-face">
+            <span className="scan-picker-mark"><ImagePlus size={22} aria-hidden="true" /></span>
+            <span className="scan-picker-copy">
+              <strong id={`${photoId}-pick`}>{file ? t(lang, 'Заменить фото', 'Replace photo') : t(lang, 'Выбрать фото', 'Choose photo')}</strong>
+              <small id={`${photoId}-limits`}>{t(lang, 'JPEG или PNG · до 20 МиБ', 'JPEG or PNG · up to 20 MiB')}</small>
+            </span>
+          </span>
+        </label>
+        {file && <p className="scan-selected" id={`${photoId}-file`}><bdi>{file.name}</bdi><small>{fileSize(file.size, lang)}</small></p>}
+        <p className="scan-privacy" id={`${photoId}-privacy`}>
+          {t(lang, 'Сначала проверим QR. Если товары не найдены, можем отправить фото в OpenAI.', 'We check the QR first. If no items are found, we may send the photo to OpenAI.')}
+        </p>
+        <details className="scan-privacy-details">
+          <summary>
+            {t(lang, 'Как обрабатывается фото', 'How we process the photo')}
+            <ChevronDown size={16} aria-hidden="true" />
+          </summary>
+          <p>{t(lang,
+            'Фото отправляется только после нажатия «Отправить фото». Бот считывает QR-код локально. Для чеков в RUB сторонний сервис proverkacheka.com может получить только фискальные данные из QR-кода, а не фото. Не отправляйте фото с личными данными.',
+            'The photo is uploaded only when you tap “Send photo”. The bot reads the QR code locally. For RUB receipts, the third-party service proverkacheka.com may receive only fiscal data from the QR code, not the photo. Don’t send photos with personal information.')}</p>
+        </details>
+        {photoErrorText && <p className="error" role="alert" id={`${photoId}-error`}>{photoErrorText} {t(lang,
+          'Можно отправить фото как файл в чате с ботом.',
+          'You can send the photo as a file in the bot chat instead.')}</p>}
+        {file && <button className="btn primary" type="button" aria-describedby={`${photoId}-privacy`} disabled={request.busy} onClick={() => { stopReader(); void scan({ file }); }}>{t(lang, 'Отправить фото', 'Send photo')}</button>}
+      </section>
       {request.busy && (
         <section className="panel stack" aria-label={t(lang, 'Распознавание чека', 'Reading receipt')}>
           <EventProgress lang={lang} label={t(lang, 'Распознаём чек…', 'Reading receipt…')} />
@@ -100,37 +143,24 @@ export function EventScan(props: ScanProps) {
       )}
       {message && <p className="panel muted" role="status">{message}</p>}
       <EventFeedback lang={lang} error={photoError ? null : request.error} onRefresh={() => void request.refresh(props)} />
-      <section className="panel stack">
-        <h3 className="row"><Camera size={19} aria-hidden="true" />{t(lang, 'QR-код', 'QR code')}</h3>
-        <button className="btn primary" type="button" disabled={request.busy} onClick={openReader}>{t(lang, 'Открыть камеру Telegram', 'Open Telegram camera')}</button>
-        <form className="stack event-paste" onSubmit={(e) => { e.preventDefault(); stopReader(); void scan({ qr: qr.trim() }); }}>
-          <label className="field"><span className="row"><Keyboard size={17} aria-hidden="true" />{t(lang, 'Или вставьте содержимое QR-кода', 'Or paste the QR contents')}</span>
-            <textarea value={qr} rows={2} autoCapitalize="off" spellCheck={false} disabled={request.busy} onChange={(e) => { setQr(e.target.value); request.clearError(); }} />
-          </label>
-          <button className="btn" type="submit" disabled={request.busy || !qr.trim()}>{t(lang, 'Прочитать QR-код', 'Read QR code')}</button>
-        </form>
+      <section className="scan-alternatives panel stack" aria-label={t(lang, 'QR-код', 'QR code')}>
+        <button className="btn" type="button" disabled={request.busy} onClick={openReader}>
+          <Camera size={19} aria-hidden="true" />{t(lang, 'Сканировать QR', 'Scan QR code')}
+        </button>
+        <details className="scan-qr">
+          <summary>
+            <Keyboard size={18} aria-hidden="true" />{t(lang, 'Вставить данные QR', 'Paste QR contents')}
+            <ChevronDown size={18} aria-hidden="true" />
+          </summary>
+          <form className="stack" onSubmit={(e) => { e.preventDefault(); stopReader(); void scan({ qr: qr.trim() }); }}>
+            <label className="field">{t(lang, 'Содержимое QR-кода', 'QR code contents')}
+              <textarea value={qr} rows={2} autoCapitalize="off" spellCheck={false} disabled={request.busy} onChange={(e) => { setQr(e.target.value); request.clearError(); }} />
+            </label>
+            <button className="btn" type="submit" disabled={request.busy || !qr.trim()}>{t(lang, 'Прочитать QR-код', 'Read QR code')}</button>
+          </form>
+        </details>
       </section>
-      <section className="panel stack">
-        <h3 className="row"><ImagePlus size={19} aria-hidden="true" />{t(lang, 'Фото чека', 'Receipt photo')}</h3>
-        <label className="field">{t(lang, 'Выберите PNG или JPEG до 20 МиБ', 'Choose a PNG or JPEG up to 20 MiB')}
-          <input type="file" accept="image/png,image/jpeg,.png,.jpeg,.jpg" disabled={request.busy} onChange={(e) => {
-            const selected = e.currentTarget.files?.[0] ?? null;
-            const valid = selected !== null && acceptsPhoto(selected);
-            setFile(valid ? selected : null);
-            setFileError(selected && !valid ? t(lang, 'Выберите непустое изображение JPEG или PNG до 20 МиБ.', 'Choose a nonempty JPEG or PNG up to 20 MiB.') : '');
-            if (selected && !valid) e.currentTarget.value = '';
-            request.clearError();
-          }} />
-        </label>
-        <p className="muted">{t(lang,
-          'Фото загружается только после нажатия «Отправить фото». Большие изображения обрабатываются на вашем устройстве перед отправкой.',
-          'The photo is uploaded only when you tap “Send photo”. Large images are processed on your device before upload.')}</p>
-        {photoErrorText && <p className="error" role="alert">{photoErrorText} {t(lang,
-          'Вместо этого можно отправить фото как файл в чате с ботом в Telegram.',
-          'You can send the photo as a file in the Telegram chat with the bot instead.')}</p>}
-        <button className="btn" type="button" disabled={request.busy || !file} onClick={() => { if (file) { stopReader(); void scan({ file }); } }}>{t(lang, 'Отправить фото', 'Send photo')}</button>
-      </section>
-      <button className="btn event-manual-fallback" type="button" onClick={onManual}><Pencil size={17} aria-hidden="true" />{t(lang, 'Вместо этого ввести расход вручную', 'Enter an expense manually instead')}</button>
+      <button className="btn scan-manual" type="button" disabled={request.busy} onClick={onManual}><Pencil size={17} aria-hidden="true" />{t(lang, 'Ввести расход вручную', 'Enter expense manually')}</button>
     </div>
   );
 }

@@ -48,6 +48,7 @@ type Bot struct {
 	miniURL       string
 	miniScanSlots chan struct{}
 	miniScanRates map[int64]miniScanRate
+	miniCards     map[int64]miniCard
 }
 
 func New(repo Repository, tg Messenger, scanner Scanner, username string, adminID int64, acl access.Store) *Bot {
@@ -55,7 +56,7 @@ func New(repo Repository, tg Messenger, scanner Scanner, username string, adminI
 		acl = nil
 	}
 	return &Bot{repo: repo, tg: tg, scanner: scanner, username: username,
-		adminID: adminID, acl: acl, steps: make(map[int64]*dialogue)}
+		adminID: adminID, acl: acl, steps: make(map[int64]*dialogue), miniCards: make(map[int64]miniCard)}
 }
 
 type step uint8
@@ -123,6 +124,7 @@ type request struct {
 	ctx           context.Context
 	u             telegram.Update
 	m             *messages
+	card          miniCard
 	editMessageID int64
 	guest         bool
 	hostRequested bool

@@ -63,8 +63,13 @@ func TestUXPolishDashboardButtonsAreCompact(t *testing.T) {
 	} {
 		t.Run(tc.language, func(t *testing.T) {
 			h.click(contractOwner, "lang:"+tc.language)
-			reply := h.click(contractOwner, "open:"+id)
+			dashboard := h.click(contractOwner, "open:"+id)
+			more := h.click(contractOwner, dashboard.button(t, "more:"+id).Data)
 			for i, action := range actions {
+				reply := dashboard
+				if action == "people" || action == "manage" {
+					reply = more
+				}
 				if got := reply.button(t, action+":"+id).Text; got != tc.labels[i] {
 					t.Errorf("%s button = %q, want %q", action, got, tc.labels[i])
 				}

@@ -142,7 +142,7 @@ func (r request) eventAction(verb, data string) error {
 	switch verb {
 	case "invite", "manual", "manage", "ttl", "currency", "receipts":
 		owner = true
-	case "open", "people", "spend", "scan", "privacy", "balance", "history", "widget":
+	case "open", "more", "people", "spend", "scan", "privacy", "balance", "history", "widget":
 	default:
 		return r.stale()
 	}
@@ -165,6 +165,8 @@ func (r request) eventAction(verb, data string) error {
 	switch verb {
 	case "open":
 		return r.eventView(e, "")
+	case "more":
+		return r.eventMore(e)
 	case "widget":
 		return r.sendMiniWidget(e)
 	case "invite":

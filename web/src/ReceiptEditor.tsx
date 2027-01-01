@@ -1,8 +1,9 @@
 import { ArrowDown, ArrowLeft, ArrowRight, Check, ChevronRight, EyeOff, Minus, Pencil, Plus, Search, Users, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
+import type { FormEvent, MouseEvent, ReactNode } from 'react';
 import { call, errorText } from './api';
 import { money, parseAmount, portion, t, uid } from './kit';
+import { reviewTotals } from './receiptReview';
 import type { Draft, EventData, Lang, Line, Output } from './types';
 import './receipt.css';
 
@@ -50,6 +51,12 @@ function asInput(amount: number, scale: number): string {
   return scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits;
 }
 
+function hitsBackdrop(event: MouseEvent<HTMLDialogElement>): boolean {
+  if (event.target !== event.currentTarget) return false;
+  const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+  return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
+}
+
 function Sheet({ title, label, close, children, footer, head, notice, busy }: {
   title: string;
   label: string;
@@ -67,10 +74,12 @@ function Sheet({ title, label, close, children, footer, head, notice, busy }: {
     const dialog = ref.current;
     if (!dialog) return;
     const opener = document.activeElement;
+    const scroll = dialog.closest('.receipt-editor')?.querySelector<HTMLElement>('.receipt-scroll');
     dialog.showModal();
     return () => {
       dialog.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+      else if (scroll?.isConnected) scroll.focus({ preventScroll: true });
     };
   }, []);
 
@@ -80,9 +89,11 @@ function Sheet({ title, label, close, children, footer, head, notice, busy }: {
       className="receipt-sheet"
       aria-labelledby={titleId}
       onCancel={(event) => { event.preventDefault(); close(); }}
-      onPointerDown={(event) => { backdropDown.current = event.target === event.currentTarget; }}
+      onPointerDown={(event) => { backdropDown.current = hitsBackdrop(event); }}
+      onPointerCancel={() => { backdropDown.current = false; }}
       onClick={(event) => {
-        if (backdropDown.current && event.target === event.currentTarget) close();
+        if (backdropDown.current && hitsBackdrop(event)) close();
+        backdropDown.current = false;
       }}
     >
       <div className="receipt-sheet-layout">
@@ -91,9 +102,9 @@ function Sheet({ title, label, close, children, footer, head, notice, busy }: {
             {head && <p className="receipt-kicker">{head}</p>}
             <h2 id={titleId}>{title}</h2>
           </div>
-          <button type="button" className="receipt-icon" aria-label={label} disabled={busy} onClick={close}><X size={21} /></button>
+          <button type="button" className="receipt-icon" aria-label={label} disabled={busy} onClick={close}><X size={21} aria-hidden="true" /></button>
         </header>
-        <div className="receipt-sheet-body">{children}</div>
+        <div className="receipt-sheet-body" tabIndex={0}>{children}</div>
         <footer className="receipt-sheet-foot">
           {notice}
           <div className="receipt-sheet-actions">{footer}</div>
@@ -168,7 +179,7 @@ function ItemSheet({ index, line, seats, event, tr, close, apply }: {
             <input inputMode="numeric" value={quantity} onChange={(e) => setQuantity(e.target.value)} aria-invalid={attempted && !validQuantity} />
           </label>
         </div>
-        <p className="receipt-hint">{tr(`Сумма за всю строку после скидки, в ${event.currency}.`, `Enter the discounted total for the whole line in ${event.currency}.`)}</p>
+        <p className="receipt-hint">{tr(`За все единицы, со скидкой (${event.currency}).`, `All units, after discounts (${event.currency}).`)}</p>
         {attempted && (!validAmount || !validQuantity || roundsToZero) && (
           <div className="receipt-invalid" role="alert">
             {!validAmount && <p>{tr('Укажите положительную сумму в пределах лимита и с допустимым числом знаков.', 'Enter a positive amount within the limit and with the correct decimal precision.')}</p>}
@@ -177,8 +188,8 @@ function ItemSheet({ index, line, seats, event, tr, close, apply }: {
           </div>
         )}
         {quantityChanged && validQuantity && <p className="receipt-note">{line.kept === 0
-          ? tr('Новое количество включает все единицы. При сохранении эта позиция перестанет быть личной.', 'The new quantity includes all units. Saving the receipt will share this private item.')
-          : tr('При изменении количества будут учтены все единицы этой строки.', 'Changing the quantity includes all units on this line.')}</p>}
+          ? tr('Сохранение включит все единицы этой личной позиции.', 'Saving will share all units of this private item.')
+          : tr('Новое количество будет учтено целиком.', 'All units in the new quantity will be shared.')}</p>}
         {seats.length > 0 ? (
           <fieldset className="receipt-seats">
             <legend>{tr('Кто делит эту позицию', 'Who shares this item')}</legend>
@@ -214,8 +225,8 @@ function ItemSheet({ index, line, seats, event, tr, close, apply }: {
             )}
             {attempted && !validTargets && <p className="receipt-invalid" role="alert">{tr('Выберите хотя бы одного человека или нажмите «Все».', 'Select at least one person or choose Everyone.')}</p>}
           </fieldset>
-        ) : <p className="receipt-hint"><Users size={16} />{tr('В этом чеке нельзя выбрать участников для отдельных позиций.', 'Individual sharing is unavailable for this receipt.')}</p>}
-        {kept === 0 && <p className="receipt-hint"><EyeOff size={16} />{tr('Позиция останется личной, пока вы её не включите.', 'This item stays private until you include it.')}</p>}
+        ) : <p className="receipt-hint"><Users size={16} aria-hidden="true" />{tr('Для этого чека нельзя выбрать участников по позициям.', 'This receipt doesn’t support per-item sharing.')}</p>}
+        {kept === 0 && <p className="receipt-hint"><EyeOff size={16} aria-hidden="true" />{tr('Позиция останется личной.', 'This item stays private.')}</p>}
       </form>
     </Sheet>
   );
@@ -242,9 +253,33 @@ function EditorSession({ event, lang, draft, onBack, onSaved }: Props) {
   const request = useRef<string | null>(null);
   const sending = useRef(false);
   const mounted = useRef(false);
+  const editor = useRef<HTMLElement>(null);
+  const problemId = useId();
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
+  }, []);
+  useEffect(() => {
+    const root = editor.current;
+    const viewport = window.visualViewport;
+    if (!root || !viewport) return;
+    // The keyboard may resize only the visual viewport, not CSS viewport units.
+    const syncViewport = () => {
+      if (viewport.scale !== 1 || viewport.height >= window.innerHeight) {
+        root.style.removeProperty('--receipt-visible-height');
+        root.style.removeProperty('--receipt-viewport-bottom');
+        return;
+      }
+      root.style.setProperty('--receipt-visible-height', `${viewport.height}px`);
+      root.style.setProperty('--receipt-viewport-bottom', `${Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)}px`);
+    };
+    syncViewport();
+    viewport.addEventListener('resize', syncViewport);
+    viewport.addEventListener('scroll', syncViewport);
+    return () => {
+      viewport.removeEventListener('resize', syncViewport);
+      viewport.removeEventListener('scroll', syncViewport);
+    };
   }, []);
 
   const seats = ordered(draft.seats);
@@ -254,12 +289,12 @@ function EditorSession({ event, lang, draft, onBack, onSaved }: Props) {
     if (typeof amount === 'bigint' && amount > BigInt(Number.MAX_SAFE_INTEGER)) return tr('Свыше лимита', 'Over limit');
     return money(Number(amount), event.currency, event.scale);
   };
-  const originalTotal = totalOf(original);
   const previous = isNew ? undefined : event.expenses.find((expense) => expense.number === draft.number && expense.version === draft.version);
   const total = totalOf(lines);
   const included = lines.filter((line) => line.kept > 0).length;
   const privateCount = lines.length - included;
   const reduced = lines.filter((line) => line.kept < line.quantity).length;
+  const partialCount = reduced - privateCount;
   const changes = lines.flatMap((line, index) => {
     const before = original[index];
     const quantity = before.quantity !== line.quantity || before.kept !== line.kept;
@@ -275,6 +310,13 @@ function EditorSession({ event, lang, draft, onBack, onSaved }: Props) {
   const widened = changes.some(({ before, line }) => before.kept > 0 && line.kept > 0 && before.targets.length > 0 &&
     (line.targets.length === 0 || line.targets.some((id) => !before.targets.includes(id))));
   const fullTotal = lines.reduce((sum, line) => sum + (Number.isSafeInteger(line.amount) ? BigInt(line.amount) : 0n), 0n);
+  const totals = reviewTotals(fullTotal, total, isNew ? undefined : previous ? BigInt(previous.amount) : totalOf(original));
+  const excludedTotal = fullTotal - total;
+  const exclusions = [
+    privateCount > 0 ? tr(`Личных позиций: ${privateCount}`, `Private items: ${privateCount}`) : '',
+    partialCount > 0 ? tr(`Учтено частично: ${partialCount}`, `Partially included: ${partialCount}`) : '',
+    excludedTotal > 0n ? tr(`Не делится: ${moneyText(excludedTotal)}`, `Not shared: ${moneyText(excludedTotal)}`) : '',
+  ].filter(Boolean).join(' · ');
   const invalid = lines.findIndex((line) => !hasValidNumbers(line) || !line.name.trim() || Array.from(line.name).length > 80 ||
     line.targets.some((id) => !eligible.has(id)));
   const zero = lines.findIndex((line) => line.kept > 0 && includedAmount(line) === 0);
@@ -357,71 +399,81 @@ function EditorSession({ event, lang, draft, onBack, onSaved }: Props) {
   );
 
   return (
-    <section className="receipt-editor" aria-label={tr('Редактор чека', 'Receipt editor')}>
-      <header className="receipt-header">
-        <button className="receipt-back" type="button" disabled={busy} onClick={startBack}><ArrowLeft size={19} />{tr('К событию', 'Back to event')}</button>
-        <p className="receipt-kicker">{isNew ? tr('Новый расход', 'New expense') : tr(`Расход №${draft.number}`, `Expense #${draft.number}`)}</p>
-        <h1>{isNew ? tr('Разделить чек', 'Split receipt') : tr('Изменить чек', 'Edit receipt')}</h1>
-        <p className="receipt-event-title">{event.title}</p>
-      </header>
+    <section ref={editor} className="receipt-editor" aria-label={tr('Редактор чека', 'Receipt editor')}>
+      <div className="receipt-scroll" role="region" aria-label={tr('Содержимое чека', 'Receipt contents')} tabIndex={0}>
+        <header className="receipt-header">
+          <div className="receipt-header-top">
+            <button className="receipt-back" type="button" disabled={busy} onClick={startBack}><ArrowLeft size={19} aria-hidden="true" />{tr('К событию', 'Back to event')}</button>
+            <p className="receipt-event-title">{event.title}</p>
+          </div>
+          <div className="receipt-title">
+            <h1>{isNew ? tr('Разделить чек', 'Split receipt') : tr('Изменить чек', 'Edit receipt')}</h1>
+            {!isNew && <p className="receipt-reference">{tr(`Расход №${draft.number}`, `Expense #${draft.number}`)}</p>}
+          </div>
+        </header>
 
-      <section className="receipt-items" aria-label={tr('Позиции чека', 'Receipt items')}>
-        <div className="receipt-list-head">
-          <h2>{tr('Позиции', 'Items')} <span>{lines.length}</span></h2>
-          {reduced > 0 && <button className="receipt-text-button" type="button" disabled={busy} onClick={() => setSheet({ kind: 'restore' })}>{tr('Вернуть всё', 'Restore all')}</button>}
-        </div>
-        <div className="receipt-search">
-          <Search size={18} aria-hidden="true" />
-          <input type="search" aria-label={tr('Поиск по чеку', 'Search receipt')} placeholder={tr('Найти позицию', 'Find an item')} value={query} disabled={busy} onChange={(e) => setQuery(e.target.value)} />
-          {query && <button className="receipt-icon" type="button" aria-label={tr('Очистить поиск', 'Clear search')} disabled={busy} onClick={() => setQuery('')}><X size={17} /></button>}
-        </div>
-        <div className="receipt-options receipt-filters" role="group" aria-label={tr('Фильтр позиций', 'Filter items')}>
-          <button type="button" disabled={busy} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>{tr('Все', 'All')}</button>
-          <button type="button" disabled={busy} aria-pressed={filter === 'included'} onClick={() => setFilter('included')}>{tr('Учтённые', 'Included')} <span>{included}</span></button>
-          <button type="button" disabled={busy} aria-pressed={filter === 'private'} onClick={() => setFilter('private')}>{tr('Личные', 'Private')} <span>{privateCount}</span></button>
-        </div>
-        {visible.length > 0 ? (
-          <ul className="receipt-lines">
-            {visible.map(({ line, index }) => {
-              const active = line.kept > 0;
-              const shared = includedAmount(line);
-              return (
-                <li className="receipt-line" data-private={!active} key={index}>
-                  <button type="button" className="receipt-toggle" disabled={busy} aria-pressed={active} onClick={() => toggle(index, line)}>
-                    <span className="receipt-check" aria-hidden="true">{active && <Check size={15} strokeWidth={2.8} />}</span>
-                    <span>{line.name || tr(`Строка ${index + 1}`, `Line ${index + 1}`)}</span>
-                  </button>
-                  <button type="button" className="receipt-icon receipt-edit" disabled={busy} aria-label={tr(`Изменить: ${line.name}`, `Edit: ${line.name}`)} onClick={() => setSheet({ kind: 'row', index })}><Pencil size={17} /></button>
-                  <div className="receipt-row-total">
-                    {active ? <><strong className="money">{moneyText(shared)}</strong><small>{shared === 0 ? tr('Округлено до нуля', 'Rounds to zero') : line.targets.length ? <><Users size={13} />{tr(`Участники: ${line.targets.length}`, `${line.targets.length} selected`)}</> : tr('На всех', 'Shared by everyone')}</small></> :
-                      <><strong className="receipt-private"><EyeOff size={14} />{tr('Личная', 'Private')}</strong><small className="money">{moneyText(line.amount)}</small></>}
-                  </div>
-                  <div className="receipt-stepper" role="group" aria-label={tr(`Количество: ${line.name}`, `Quantity: ${line.name}`)}>
-                    <button className="receipt-icon" type="button" disabled={busy || line.kept === 0} aria-label={tr(`Исключить одну единицу: ${line.name}`, `Keep one fewer: ${line.name}`)} onClick={() => changeLine(index, { ...line, kept: line.kept - 1 })}><Minus size={17} /></button>
-                    <span className="money" aria-label={tr(`Учтено ${line.kept} из ${line.quantity}`, `${line.kept} of ${line.quantity} kept`)}>{line.kept}<span aria-hidden="true">/</span>{line.quantity}</span>
-                    <button className="receipt-icon" type="button" disabled={busy || line.kept >= line.quantity} aria-label={tr(`Включить одну единицу: ${line.name}`, `Keep one more: ${line.name}`)} onClick={() => changeLine(index, { ...line, kept: line.kept + 1 })}><Plus size={17} /></button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        ) : <p className="receipt-empty">{needle ? tr('Ничего не найдено.', 'No items match your search.') : tr('В этой группе нет позиций.', 'No items in this group.')}</p>}
-      </section>
+        <section className="receipt-items" aria-label={tr('Позиции чека', 'Receipt items')}>
+          <div className="receipt-items-tools">
+            <h2>{tr('Позиции', 'Items')} <span>{lines.length}</span></h2>
+            {reduced > 0 && <button className="receipt-text-button" type="button" disabled={busy} onClick={() => setSheet({ kind: 'restore' })}>{tr('Вернуть всё', 'Restore all')}</button>}
+            <div className="receipt-search">
+              <Search size={18} aria-hidden="true" />
+              <input type="search" aria-label={tr('Поиск по чеку', 'Search receipt')} placeholder={tr('Найти позицию', 'Find an item')} value={query} disabled={busy} onChange={(e) => setQuery(e.target.value)} />
+              {query && <button className="receipt-icon" type="button" aria-label={tr('Очистить поиск', 'Clear search')} disabled={busy} onClick={() => setQuery('')}><X size={17} aria-hidden="true" /></button>}
+            </div>
+          </div>
+          <div className="receipt-options receipt-filters" role="group" aria-label={tr('Фильтр позиций', 'Filter items')}>
+            <button type="button" disabled={busy} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>{tr('Все', 'All')}</button>
+            <button type="button" disabled={busy} aria-pressed={filter === 'included'} onClick={() => setFilter('included')}>{tr('Учтённые', 'Included')} <span>{included}</span></button>
+            <button type="button" disabled={busy} aria-pressed={filter === 'private'} onClick={() => setFilter('private')}>{tr('Личные', 'Private')} <span>{privateCount}</span></button>
+          </div>
+          {visible.length > 0 ? (
+            <ul className="receipt-lines">
+              {visible.map(({ line, index }) => {
+                const active = line.kept > 0;
+                const shared = includedAmount(line);
+                return (
+                  <li className="receipt-line" data-private={!active} key={index}>
+                    <button type="button" className="receipt-toggle" disabled={busy} aria-pressed={active} onClick={() => toggle(index, line)}>
+                      <span className="receipt-check" aria-hidden="true">{active && <Check size={15} strokeWidth={2.8} />}</span>
+                      <span>{line.name || tr(`Строка ${index + 1}`, `Line ${index + 1}`)}</span>
+                    </button>
+                    <button type="button" className="receipt-icon receipt-edit" disabled={busy} aria-label={tr(`Изменить: ${line.name}`, `Edit: ${line.name}`)} onClick={() => setSheet({ kind: 'row', index })}><Pencil size={17} aria-hidden="true" /></button>
+                    <div className="receipt-row-total">
+                      {active ? <><strong className="money">{moneyText(shared)}</strong><small>{shared === 0 ? tr('Округлено до нуля', 'Rounds to zero') : line.targets.length ? <><Users size={13} aria-hidden="true" />{tr(`Участники: ${line.targets.length}`, `${line.targets.length} selected`)}</> : tr('На всех', 'Shared by everyone')}</small></> :
+                        <><strong className="receipt-private"><EyeOff size={14} aria-hidden="true" />{tr('Личная', 'Private')}</strong><small className="money">{moneyText(line.amount)}</small></>}
+                    </div>
+                    <div className="receipt-stepper" role="group" aria-label={tr(`Количество: ${line.name}`, `Quantity: ${line.name}`)}>
+                      <button className="receipt-icon" type="button" disabled={busy || line.kept === 0} aria-label={tr(`Исключить одну единицу: ${line.name}`, `Keep one fewer: ${line.name}`)} onClick={() => changeLine(index, { ...line, kept: line.kept - 1 })}><Minus size={17} aria-hidden="true" /></button>
+                      <span className="money"><span className="sr-only">{tr(`Учтено ${line.kept} из ${line.quantity}`, `${line.kept} of ${line.quantity} kept`)}</span><span aria-hidden="true">{line.kept}/{line.quantity}</span></span>
+                      <button className="receipt-icon" type="button" disabled={busy || line.kept >= line.quantity} aria-label={tr(`Включить одну единицу: ${line.name}`, `Keep one more: ${line.name}`)} onClick={() => changeLine(index, { ...line, kept: line.kept + 1 })}><Plus size={17} aria-hidden="true" /></button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : <p className="receipt-empty">{needle ? tr('Ничего не найдено.', 'No items match your search.') : tr('В этой группе нет позиций.', 'No items in this group.')}</p>}
+        </section>
 
-      <label className="field receipt-comment">
-        {tr('Комментарий к расходу', 'Expense note')}
-        <input value={comment} disabled={busy} onChange={(e) => setComment(e.target.value)} placeholder={isNew ? tr('Чек', 'Receipt') : undefined} />
-      </label>
+        <label className="field receipt-comment">
+          {tr('Комментарий к расходу', 'Expense note')}
+          <input value={comment} disabled={busy} onChange={(e) => setComment(e.target.value)} placeholder={isNew ? tr('Чек', 'Receipt') : undefined} />
+        </label>
+      </div>
       <footer className="receipt-dock">
-        {!sheet && errorNotice}
-        {problem && <p className="receipt-dock-hint">{problem}</p>}
+        {((!sheet && errorNotice) || problem) && (
+          <div className="receipt-dock-feedback" tabIndex={!sheet && error ? 0 : undefined}>
+            {!sheet && errorNotice}
+            {problem && <p id={problemId} className="receipt-dock-hint" role="status">{problem}</p>}
+          </div>
+        )}
         <div className="receipt-dock-main">
           <div className="receipt-dock-total">
             <span>{tr('Сумма к учёту', 'Shared total')}</span>
             <strong className="money" aria-live="polite">{moneyText(total)}</strong>
           </div>
-          <button className="btn primary receipt-review-button" type="button" disabled={!!problem || busy} onClick={() => setSheet({ kind: 'review' })}>
-            {tr('Проверить', 'Review')} <ChevronRight size={17} />
+          <button className="btn primary receipt-review-button" type="button" aria-describedby={problem ? problemId : undefined} disabled={!!problem || busy} onClick={() => setSheet({ kind: 'review' })}>
+            <span>{tr('Проверить', 'Review')}</span> <ChevronRight size={17} aria-hidden="true" />
           </button>
         </div>
       </footer>
@@ -438,8 +490,8 @@ function EditorSession({ event, lang, draft, onBack, onSaved }: Props) {
           <button className="btn" type="button" onClick={close}>{tr('Отмена', 'Cancel')}</button>
           <button className="btn primary" type="button" onClick={restoreAll}>{tr('Вернуть всё', 'Restore all')}</button>
         </>}>
-          <p>{tr('Будут учтены все единицы во всех строках, даже скрытых поиском или фильтром. Настройки участников не изменятся.', 'All units on every line will be included, even items hidden by a search or filter. Sharing selections stay the same.')}</p>
-          {privateCount > 0 && <p className="receipt-note"><EyeOff size={18} />{tr(`Личных строк сейчас: ${privateCount}. После сохранения они перестанут быть личными.`, `Currently private: ${privateCount}. Those items will no longer be private after saving.`)}</p>}
+          <p>{tr('Будут учтены все единицы, даже скрытые фильтром или поиском. Участники не изменятся.', 'Includes every unit, even on hidden lines. Sharing selections stay the same.')}</p>
+          {privateCount > 0 && <p className="receipt-note"><EyeOff size={18} aria-hidden="true" />{tr(`После сохранения из личных в общие: ${privateCount}.`, `Private items to be shared on save: ${privateCount}.`)}</p>}
         </Sheet>
       )}
       {sheet?.kind === 'discard' && (
@@ -447,34 +499,35 @@ function EditorSession({ event, lang, draft, onBack, onSaved }: Props) {
           <button className="btn" type="button" disabled={busy} onClick={close}>{tr('Остаться', 'Keep editing')}</button>
           <button className="btn danger" type="button" disabled={busy} onClick={leave}>{tr('Выйти', 'Leave')}</button>
         </>}>
-          <p>{tr('Несохранённые правки в этом редакторе будут потеряны.', 'Unsaved edits in this editor will be lost.')}</p>
+          <p>{tr('Несохранённые правки будут потеряны.', 'Unsaved edits will be lost.')}</p>
         </Sheet>
       )}
       {sheet?.kind === 'review' && (
-        <Sheet title={tr('Проверить чек', 'Review receipt')} head={tr('Перед сохранением', 'Before saving')} label={tr('Назад к позициям', 'Back to items')} close={close} busy={busy} notice={errorNotice} footer={<>
+        <Sheet title={tr('Проверить чек', 'Review receipt')} label={tr('Назад к позициям', 'Back to items')} close={close} busy={busy} notice={errorNotice} footer={<>
           <button className="btn" type="button" disabled={busy} onClick={close}>{tr('Назад', 'Back')}</button>
           <button className="btn primary" type="button" disabled={busy || !!problem || error?.stale} onClick={() => { void save(); }}>
             {busy ? tr('Сохраняем…', 'Saving…') : tr('Сохранить', 'Save receipt')}
           </button>
         </>}>
-          <div className="receipt-review-totals">
-            <div><span>{isNew ? tr('Исходная к учёту', 'Original shared total') : tr('Сохранённая сумма', 'Previously saved')}</span><strong className="money">{moneyText(previous?.amount ?? originalTotal)}</strong></div>
-            <ArrowDown size={16} aria-hidden="true" />
-            <div><span>{tr('Новая сумма к учёту', 'New shared total')}</span><strong className="money">{moneyText(total)}</strong></div>
+          <div className="receipt-review-totals" data-comparison={totals.from !== undefined}>
+            {totals.from !== undefined && <>
+              <div><span>{isNew ? tr('Полная сумма чека', 'Full receipt total') : tr('Сохранённая сумма', 'Previously saved')}</span><strong className="money">{moneyText(totals.from)}</strong></div>
+              <ArrowDown size={16} aria-hidden="true" />
+            </>}
+            <div><span>{tr('Сумма к учёту', 'Shared total')}</span><strong className="money">{moneyText(totals.to)}</strong></div>
           </div>
-          <p className="receipt-review-count">{tr(`Учтено строк: ${included} из ${lines.length} · Личных: ${privateCount}`, `Included: ${included} of ${lines.length} · Private: ${privateCount}`)}</p>
+          {exclusions && <p className="receipt-review-count">{exclusions}</p>}
           {(sharedAgain > 0 || widened) && (
             <div className="receipt-note receipt-visibility">
               <EyeOff size={18} aria-hidden="true" />
               <div><strong>{tr('Видимость изменится', 'Sharing will change')}</strong>
-                {sharedAgain > 0 && <p>{tr(`Личные позиции станут общими: ${sharedAgain}. Получатели увидят их названия и учтённые суммы.`, `Private items becoming shared: ${sharedAgain}. Recipients will see their names and included amounts.`)}</p>}
+                {sharedAgain > 0 && <p>{tr(`Из личных в общие: ${sharedAgain}. Участники увидят названия и учтённые суммы.`, `Private items becoming shared: ${sharedAgain}. Participants will see their names and included amounts.`)}</p>}
                 {widened && <p>{tr('У некоторых позиций появятся новые участники.', 'Some items will be shared with additional people.')}</p>}
               </div>
             </div>
           )}
-          <div className="receipt-review-changes">
+          {(changes.length > 0 || commentChanged) && <div className="receipt-review-changes">
             <h3>{tr('Изменения', 'Changes')}</h3>
-            {changes.length === 0 && !commentChanged && <p className="muted">{tr('Позиции и комментарий без изменений.', 'No changes to the items or note.')}</p>}
             {changes.length > 0 && <ul>
               {changes.map(({ index, before, line, quantity, sharing }) => {
                 const assignees = line.targets.map((id) => memberNames.get(id) || `#${id}`).join(', ');
@@ -495,7 +548,7 @@ function EditorSession({ event, lang, draft, onBack, onSaved }: Props) {
               })}
             </ul>}
             {commentChanged && <p>{tr('Новый комментарий:', 'New note:')} {finalComment}</p>}
-          </div>
+          </div>}
         </Sheet>
       )}
     </section>
