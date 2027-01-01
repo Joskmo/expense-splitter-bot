@@ -10,9 +10,17 @@ import (
 )
 
 func (r request) eventView(e *domain.Event, prefix string) error {
+	text, rows := r.eventCard(e, prefix)
+	if text == "" {
+		return r.denied()
+	}
+	return r.show(nil, text, rows...)
+}
+
+func (r request) eventCard(e *domain.Event, prefix string) (string, [][]telegram.Button) {
 	viewer, ok := e.MemberFor(r.u.UserID)
 	if !ok {
-		return r.denied()
+		return "", nil
 	}
 	active := 0
 	for _, m := range e.Members {
@@ -65,32 +73,44 @@ func (r request) eventView(e *domain.Event, prefix string) error {
 
 	id := e.ID
 	var rows [][]telegram.Button
-	people := eventButton("👥 "+r.m.shortPeople, "people", id)
-	if e.Owner == r.u.UserID {
-		people = append(people, eventControl("⚙ "+r.m.settings, "manage", id))
-		if !hasLiveExpenses && active == 1 {
-			fmt.Fprintf(&text, "\n\n%s", r.m.inviteHint)
-			rows = append(rows, eventButton("🔗 "+r.m.invite, "invite", id))
-		}
+	if e.Owner == r.u.UserID && !hasLiveExpenses && active == 1 {
+		fmt.Fprintf(&text, "\n\n%s", r.m.inviteHint)
+		rows = append(rows, eventButton("🔗 "+r.m.invite, "invite", id))
 	}
 	spend := eventControl("➕ "+r.m.shortExpense, "spend", id)
 	scan := eventControl("📷 "+r.m.scan, "scan", id)
 	spend.Style, scan.Style = "primary", "primary"
+	eventLink := telegram.Button{Text: "📂 " + r.m.events, Data: "events"}
+	if mini := r.miniButton(url.Values{"event": {id}}); len(mini) != 0 {
+		eventLink = mini[0]
+		eventLink.Style = ""
+	}
 	rows = append(rows,
 		[]telegram.Button{spend, scan},
 		[]telegram.Button{eventControl("⚖️ "+r.m.balance, "balance", id), eventControl("🧾 "+r.m.shortHistory, "history", id)},
-		people,
+		[]telegram.Button{eventLink, eventControl(r.revisionText("More", "Ещё"), "more", id)},
 	)
-	if mini := r.miniButton(url.Values{"event": {id}}); len(mini) != 0 {
-		mini[0].Style = ""
-		label := r.revisionText("📊 Snapshot", "📊 Сводка")
-		rows = append(rows, append(mini, eventControl(label, "widget", id)))
+	return text.String(), rows
+}
+
+func (r request) eventMore(e *domain.Event) error {
+	id := e.ID
+	people := eventButton("👥 "+r.m.shortPeople, "people", id)
+	if !r.guest && e.Owner == r.u.UserID {
+		people = append(people, eventControl("⚙ "+r.m.settings, "manage", id))
 	}
+	rows := [][]telegram.Button{people}
+	if r.miniURL != "" {
+		rows = append(rows, eventButton(r.revisionText("📊 Snapshot", "📊 Сводка"), "widget", id))
+	}
+	back := eventControl(r.revisionText("← Back to event", "← К событию"), "open", id)
+	back.Style = "primary"
 	rows = append(rows, []telegram.Button{
 		{Text: "📂 " + r.m.events, Data: "events"},
 		{Text: "🏠 " + r.m.homeLabel, Data: "home"},
-	})
-	return r.show(nil, text.String(), rows...)
+	}, []telegram.Button{back})
+	text := line(e.Title) + " · " + r.revisionText("More", "Ещё")
+	return r.show(nil, text, rows...)
 }
 
 func (r request) eventSettings(e *domain.Event) error {

@@ -123,7 +123,8 @@ func widgetDashboardButton(t *testing.T, h *contractHarness) telegram.Button {
 	if open.err != nil {
 		t.Fatal(open.err)
 	}
-	return open.button(t, "widget:"+widgetEventID)
+	more := h.click(widgetViewerID, open.button(t, "more:"+widgetEventID).Data)
+	return more.button(t, "widget:"+widgetEventID)
 }
 
 func TestWidgetDashboardDeliversPrivateSnapshot(t *testing.T) {
@@ -258,9 +259,13 @@ func TestWidgetDashboardDisabled(t *testing.T) {
 	seedWidgetEvent(t, h, widgetTitle, widgetCounterparty)
 	open := h.click(widgetViewerID, "open:"+widgetEventID)
 	assertWidgetChatOverview(t, h, open, 0)
-	for _, button := range open.buttons {
-		if strings.HasPrefix(button.Data, "widget:") {
-			t.Fatalf("disabled dashboard offered a widget button: %+v", button)
+	more := h.click(widgetViewerID, open.button(t, "more:"+widgetEventID).Data)
+	more.button(t, "people:"+widgetEventID)
+	for _, reply := range []contractReply{open, more} {
+		for _, button := range reply.buttons {
+			if strings.HasPrefix(button.Data, "widget:") {
+				t.Fatalf("disabled event menu offered a widget button: %+v", button)
+			}
 		}
 	}
 
