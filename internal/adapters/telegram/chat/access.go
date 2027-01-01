@@ -35,11 +35,27 @@ func (r *request) reloadActor() (found, blocked bool, err error) {
 func (r request) allowsEvent(id string) bool { return r.actor().AllowsEvent(id) }
 
 func (r request) loadEvent(id string, owner bool) *domain.Event {
-	e, err := r.repo.Get(r.ctx, id)
-	if err != nil || e == nil || !r.canAccess(e, owner) {
-		return nil
-	}
+	e, _ := r.openEvent(id, owner)
 	return e
+}
+
+func (r request) openEvent(id string, owner bool) (*domain.Event, error) {
+	a := r.actor()
+	e, err := a.Open(r.ctx, r.repo, id)
+	if err != nil {
+		return nil, err
+	}
+	if owner && !a.CanAccess(e, true) {
+		return nil, application.ErrDenied
+	}
+	return e, nil
+}
+
+func (r request) openFailure(err error) error {
+	if errors.Is(err, application.ErrDenied) || errors.Is(err, application.ErrInvalid) {
+		return r.denied()
+	}
+	return r.storageError()
 }
 
 func (r request) canAccess(e *domain.Event, owner bool) bool {

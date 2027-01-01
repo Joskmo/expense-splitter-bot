@@ -44,15 +44,7 @@ func (r request) miniWrite(in MiniInput) (string, error) {
 		}
 	})
 	if err != nil {
-		var code MiniError
-		switch {
-		case errors.As(err, &code):
-			return "", code
-		case errors.Is(err, application.ErrDenied), errors.Is(err, application.ErrNotFound):
-			return "", MiniError("denied")
-		default:
-			return "", MiniError("unavailable")
-		}
+		return "", miniActorError(err)
 	}
 	if chatDraft != nil {
 		r.chat.Saved(r.ctx, r.Actor, r.lang, in.EventID, in.Currency, savedAmount)
@@ -106,11 +98,16 @@ func (r request) miniWriteManual(e *domain.Event, in MiniInput, now time.Time) e
 	if err := miniWriteSnapshot(e, in); err != nil {
 		return err
 	}
-	if !miniValidRequestID(in.RequestID) {
+	if !application.ValidRequestID(in.RequestID) {
 		return MiniError("invalid")
 	}
-	draft := domain.ExpenseDraft{Amount: in.Amount, Comment: strings.TrimSpace(in.Comment)}
-	return miniWriteExpenseError(e.RecordDraft(r.ID, r.miniWriteKey(in.RequestID), draft, now))
+	return r.Actor.Post(e, application.Entry{
+		Key:      r.miniWriteKey(in.RequestID),
+		Currency: in.Currency,
+		Snapshot: in.Token,
+		Draft:    domain.ExpenseDraft{Amount: in.Amount, Comment: strings.TrimSpace(in.Comment)},
+		At:       now,
+	})
 }
 
 func (r request) miniWriteChange(e *domain.Event, in MiniInput, now time.Time) error {

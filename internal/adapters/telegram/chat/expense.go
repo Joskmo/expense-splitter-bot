@@ -34,10 +34,10 @@ func (r request) manualExpense(d *dialogue, text string) error {
 		return r.recordExpense(d, r.u.ID, domain.ExpenseDraft{Amount: amount, Comment: comment})
 	}
 
-	e := r.loadEvent(d.eventID, false)
-	if e == nil {
+	e, err := r.openEvent(d.eventID, false)
+	if err != nil {
 		r.clear()
-		return r.denied()
+		return r.openFailure(err)
 	}
 	if e.CurrencyCode() != d.currency {
 		return r.currencyChanged(d.eventID)
@@ -54,20 +54,19 @@ func validExpenseComment(text string) bool {
 }
 
 func (r request) recordExpense(d *dialogue, updateID int64, draft domain.ExpenseDraft) error {
-	var event *domain.Event
-	err := r.updateEvent(d.eventID, false, func(e *domain.Event) error {
-		if e.CurrencyCode() != d.currency {
-			return domain.ErrCurrencyMismatch
+	var snapshot string
+	if x := d.receipt; x != nil {
+		if x.snapshot == "" {
+			return r.staleReceipt(d.eventID)
 		}
-		if x := d.receipt; x != nil && x.revision == nil && x.snapshot != application.Snapshot(e) {
-			return domain.ErrExpenseStale
-		}
-		event = e
-		err := e.RecordDraft(r.u.UserID, strconv.FormatInt(updateID, 10), draft, time.Now().UTC())
-		if err != nil && !errors.Is(err, domain.ErrDuplicate) {
-			return errInput
-		}
-		return err
+		snapshot = x.snapshot
+	}
+	event, err := r.actor().Record(r.ctx, r.repo, d.eventID, application.Entry{
+		Key:      strconv.FormatInt(updateID, 10),
+		Currency: d.currency,
+		Snapshot: snapshot,
+		Draft:    draft,
+		At:       time.Now().UTC(),
 	})
 	if errors.Is(err, domain.ErrDuplicate) {
 		return r.eventView(event, r.m.AlreadySaved)
@@ -77,6 +76,9 @@ func (r request) recordExpense(d *dialogue, updateID int64, draft domain.Expense
 	}
 	if errors.Is(err, domain.ErrExpenseStale) {
 		return r.staleReceipt(d.eventID)
+	}
+	if errors.Is(err, application.ErrInvalid) {
+		err = errInput
 	}
 	if err != nil {
 		return r.writeFailure(err, d.eventID, r.m.BadExpense)

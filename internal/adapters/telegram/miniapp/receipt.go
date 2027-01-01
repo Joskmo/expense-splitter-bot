@@ -25,7 +25,7 @@ func (r request) miniWriteSave(e *domain.Event, in MiniInput, chat *telegram.Dra
 		if in.Version != 0 {
 			return 0, MiniError("stale")
 		}
-		if !miniValidRequestID(in.RequestID) {
+		if !application.ValidRequestID(in.RequestID) {
 			return 0, MiniError("invalid")
 		}
 		key = r.miniWriteKey(in.RequestID)
@@ -68,11 +68,15 @@ func (r request) miniWriteSave(e *domain.Event, in MiniInput, chat *telegram.Dra
 		return 0, err
 	}
 	if in.Number == 0 {
-		err = e.RecordDraft(r.ID, key, draft, now)
-	} else {
-		err = e.Revise(r.ID, key, in.Version, draft, now)
+		return draft.Amount, r.Actor.Post(e, application.Entry{
+			Key:      key,
+			Currency: in.Currency,
+			Snapshot: in.Token,
+			Draft:    draft,
+			At:       now,
+		})
 	}
-	return draft.Amount, miniWriteExpenseError(err)
+	return draft.Amount, miniWriteExpenseError(e.Revise(r.ID, key, in.Version, draft, now))
 }
 
 func miniWriteReceiptDraft(comment string, lines []MiniLine, seatCount int) (domain.ExpenseDraft, error) {

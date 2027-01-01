@@ -81,18 +81,15 @@ func (r request) setLanguage(lang string) error {
 }
 
 func (r request) createEvent(title string) error {
-	if r.guest {
+	defaultCode := domain.CurrencyForLanguage(r.u.Language)
+	e, err := r.actor().Create(r.ctx, r.repo, rand.Text(), title, r.m.Owner, defaultCode, false)
+	switch {
+	case errors.Is(err, application.ErrDenied):
 		r.clear()
 		return r.denied()
-	}
-	e, err := application.NewEvent(rand.Text(), title, r.actor(), r.m.Owner, domain.CurrencyForLanguage(r.u.Language))
-	if errors.Is(err, domain.ErrCurrencyMismatch) {
-		return r.storageError()
-	}
-	if err != nil {
+	case errors.Is(err, application.ErrInvalid):
 		return r.say(r.m.AskTitle, r.homeButton())
-	}
-	if err := r.repo.Create(r.ctx, e); err != nil {
+	case err != nil:
 		return r.storageError()
 	}
 	return r.eventView(e, "")
@@ -144,9 +141,9 @@ func (r request) eventAction(verb, data string) error {
 			return r.stale()
 		}
 	}
-	e := r.loadEvent(id, owner)
-	if e == nil {
-		return r.denied()
+	e, err := r.openEvent(id, owner)
+	if err != nil {
+		return r.openFailure(err)
 	}
 	switch verb {
 	case "open":

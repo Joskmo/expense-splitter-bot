@@ -139,18 +139,9 @@ func (s *Service) admit(ctx context.Context, u MiniUser) (request, error) {
 }
 
 func (r request) miniLoad(id string) (*domain.Event, error) {
-	if id == "" {
-		return nil, MiniError("invalid")
-	}
-	if !r.AllowsEvent(id) {
-		return nil, MiniError("denied")
-	}
-	e, err := r.repo.Get(r.ctx, id)
-	if err != nil && !errors.Is(err, application.ErrNotFound) {
-		return nil, MiniError("unavailable")
-	}
-	if err != nil || e == nil || e.ID != id || !r.CanAccess(e, false) {
-		return nil, MiniError("denied")
+	e, err := r.Actor.Open(r.ctx, r.repo, id)
+	if err != nil {
+		return nil, miniActorError(err)
 	}
 	return e, nil
 }
@@ -182,37 +173,31 @@ func (r request) miniCreate(in MiniInput) (*domain.Event, error) {
 	if r.Guest {
 		return nil, MiniError("denied")
 	}
-	if !miniValidRequestID(in.RequestID) {
+	if !application.ValidRequestID(in.RequestID) {
 		return nil, MiniError("invalid")
 	}
 	// The event ID itself is the durable create key, scoped to this actor.
 	id := domain.Hash("mini:event:" + strconv.FormatInt(r.ID, 10) + ":" + in.RequestID)[:26]
-	existing, err := r.repo.Get(r.ctx, id)
-	if err != nil && !errors.Is(err, application.ErrNotFound) {
-		return nil, MiniError("unavailable")
-	}
-	if existing != nil {
-		if existing.ID != id || !r.CanAccess(existing, true) {
-			return nil, MiniError("denied")
-		}
-		return existing, nil
-	}
-
-	e, err := application.NewEvent(id, in.Title, r.Actor, r.m.Owner, in.Currency)
-	if errors.Is(err, domain.ErrCurrencyMismatch) {
-		return nil, MiniError("currency")
-	}
+	e, err := r.Actor.Create(r.ctx, r.repo, id, in.Title, r.m.Owner, in.Currency, true)
 	if err != nil {
-		return nil, MiniError("invalid")
-	}
-	if err := r.repo.Create(r.ctx, e); err != nil {
-		return nil, MiniError("unavailable")
+		return nil, miniActorError(err)
 	}
 	return e, nil
 }
 
-func miniValidRequestID(id string) bool {
-	return len(id) >= 16 && application.ValidToken(id)
+func miniActorError(err error) MiniError {
+	switch {
+	case errors.Is(err, application.ErrDenied):
+		return MiniError("denied")
+	case errors.Is(err, application.ErrInvalid):
+		return MiniError("invalid")
+	case errors.Is(err, domain.ErrCurrencyMismatch):
+		return MiniError("currency")
+	case errors.Is(err, domain.ErrExpenseStale), errors.Is(err, domain.ErrDuplicate):
+		return MiniError("stale")
+	default:
+		return miniPublicError(err)
+	}
 }
 
 func miniPublicError(err error) MiniError {
