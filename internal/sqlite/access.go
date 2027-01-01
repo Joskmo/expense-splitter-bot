@@ -11,13 +11,21 @@ import (
 
 var _ access.Store = (*Store)(nil)
 
+const accessUserColumns = `user_id, name, blocked, guest, requested`
+
 func (s *Store) User(ctx context.Context, uid int64) (access.User, bool, error) {
 	if uid <= 0 {
 		return access.User{}, false, nil
 	}
+	return lookupAccessUser(ctx, s.db, uid)
+}
+
+func lookupAccessUser(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, uid int64) (access.User, bool, error) {
 	var u access.User
-	err := s.db.QueryRowContext(ctx, `SELECT user_id, name, blocked FROM access_users WHERE user_id = ?`, uid).
-		Scan(&u.ID, &u.Name, &u.Blocked)
+	err := q.QueryRowContext(ctx, `SELECT `+accessUserColumns+` FROM access_users WHERE user_id = ?`, uid).
+		Scan(&u.ID, &u.Name, &u.Blocked, &u.Guest, &u.Requested)
 	if errors.Is(err, sql.ErrNoRows) {
 		return access.User{}, false, nil
 	}
@@ -28,7 +36,7 @@ func (s *Store) User(ctx context.Context, uid int64) (access.User, bool, error) 
 }
 
 func (s *Store) Users(ctx context.Context) ([]access.User, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT user_id, name, blocked FROM access_users ORDER BY user_id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+accessUserColumns+` FROM access_users ORDER BY user_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +44,7 @@ func (s *Store) Users(ctx context.Context) ([]access.User, error) {
 	var users []access.User
 	for rows.Next() {
 		var u access.User
-		if err := rows.Scan(&u.ID, &u.Name, &u.Blocked); err != nil {
+		if err := rows.Scan(&u.ID, &u.Name, &u.Blocked, &u.Guest, &u.Requested); err != nil {
 			return nil, err
 		}
 		users = append(users, u)
@@ -44,16 +52,54 @@ func (s *Store) Users(ctx context.Context) ([]access.User, error) {
 	return users, rows.Err()
 }
 
-func (s *Store) SetUser(ctx context.Context, uid int64, blocked bool) error {
+func (s *Store) SetUser(ctx context.Context, uid int64, blocked bool, adminID int64) error {
 	if uid <= 0 {
 		return errors.New("access user ID must be positive")
 	}
+	if uid == adminID {
+		return nil // The configured admin has implicit access.
+	}
 	return s.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `
-			INSERT INTO access_users (user_id, blocked) VALUES (?, ?)
-			ON CONFLICT (user_id) DO UPDATE SET blocked = excluded.blocked`, uid, blocked)
+		if blocked {
+			_, err := tx.ExecContext(ctx, `
+				INSERT INTO access_users (user_id, blocked) VALUES (?, 1)
+				ON CONFLICT (user_id) DO UPDATE SET blocked = 1, requested = 0`, uid)
+			return err
+		}
+		u, found, err := lookupAccessUser(ctx, tx, uid)
+		if err != nil || (found && !u.Blocked) {
+			return err
+		}
+		if u.Guest {
+			var hasScope bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM guest_events WHERE user_id = ?)`, uid).Scan(&hasScope); err != nil {
+				return err
+			}
+			if !hasScope {
+				_, err := tx.ExecContext(ctx, `DELETE FROM access_users WHERE user_id = ?`, uid)
+				return err
+			}
+		}
+		if err := requireAccessSlot(ctx, tx, adminID); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO access_users (user_id, blocked) VALUES (?, 0)
+			ON CONFLICT (user_id) DO UPDATE SET blocked = 0`, uid)
 		return err
 	})
+}
+
+// requireAccessSlot is for an eligible account not already occupying a slot.
+func requireAccessSlot(ctx context.Context, tx *sql.Tx, adminID int64) error {
+	var active int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM access_users WHERE blocked = 0 AND user_id <> ?`, adminID).Scan(&active); err != nil {
+		return err
+	}
+	if active >= access.MaxUsers-1 { // One slot belongs to the configured admin.
+		return access.ErrFull
+	}
+	return nil
 }
 
 func (s *Store) AddInvite(ctx context.Context, hash string, target int64, expires time.Time) (int64, error) {
@@ -114,26 +160,44 @@ func (s *Store) RevokeInvite(ctx context.Context, id int64) (bool, error) {
 	return err == nil && deleted == 1, err
 }
 
-func (s *Store) Redeem(ctx context.Context, hash string, uid int64, name string, now time.Time) (bool, error) {
-	if uid <= 0 {
+func (s *Store) Redeem(ctx context.Context, hash string, uid int64, name string, now time.Time, adminID int64) (bool, error) {
+	if uid <= 0 || uid == adminID {
 		return false, nil
 	}
-	var claimed int64
+	var claimed bool
 	err := s.write(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `
-			DELETE FROM access_invites
-			WHERE hash = ? AND (target = 0 OR target = ?) AND (expires_sec, expires_nsec) > (?, ?)
-			  AND NOT EXISTS (SELECT 1 FROM access_users WHERE user_id = ?)`,
-			hash, uid, now.Unix(), now.Nanosecond(), uid)
+		u, found, err := lookupAccessUser(ctx, tx, uid)
+		if err != nil || (found && (u.Blocked || !u.Guest)) {
+			return err
+		}
+		var inviteID int64
+		err = tx.QueryRowContext(ctx, `
+			SELECT id FROM access_invites
+			WHERE hash = ? AND (target = 0 OR target = ?) AND (expires_sec, expires_nsec) > (?, ?)`,
+			hash, uid, now.Unix(), now.Nanosecond()).Scan(&inviteID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
-		claimed, err = result.RowsAffected()
-		if err != nil || claimed == 0 {
+		if found {
+			if _, err := tx.ExecContext(ctx, upgradeGuest, uid); err != nil {
+				return err
+			}
+		} else {
+			if err := requireAccessSlot(ctx, tx, adminID); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO access_users (user_id, name, blocked) VALUES (?, ?, 0)`, uid, name); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM access_invites WHERE id = ?`, inviteID); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO access_users (user_id, name, blocked) VALUES (?, ?, 0)`, uid, name)
-		return err
+		claimed = true
+		return nil
 	})
-	return err == nil && claimed == 1, err
+	return err == nil && claimed, err
 }

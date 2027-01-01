@@ -15,6 +15,7 @@ type messages struct {
 	activeParticipants, totalSpent, viewerPaid, viewerShare            string
 	viewerIsOwed, viewerOwes, viewerSettled, linkDay, linkDays         string
 	askInvite, askTTL, badTTL, ttlSet, inviteLink, badInvite, joined   string
+	accessRequired, accessFull                                         string
 	chooseSponsor, askManual, addedPerson, badName                     string
 	pendingTag, sponsorTag, removedTag, reissue, removePerson          string
 	kickWarning, confirmKick, kicked                                   string
@@ -73,9 +74,11 @@ var en = messages{
 	askTTL:          "New invite links are currently valid for %d day(s). Send a whole number from 1 to 365. Existing links will keep their expiry.",
 	badTTL:          "Enter a whole number from 1 to 365.",
 	ttlSet:          "New invite links will be valid for %d day(s).",
-	inviteLink:      "Share this single-use invite:\nEvent: %s\nParticipant: %s\n%s\nExpires: %s",
-	badInvite:       "This invite is invalid, expired or already used. If you haven't joined, ask the owner for a new link.",
+	inviteLink:      "Share this single-use invite privately with the intended participant. It gives access only to this event.\nEvent: %s\nParticipant: %s\n%s\nExpires: %s",
+	badInvite:       "This invite is invalid, expired, already used or unavailable to you. Ask the sender for a new link if you still need access.",
 	joined:          "You joined the event.",
+	accessRequired:  "You need an invitation to use this bot. Your Telegram ID: %d. Ask the administrator for a bot access invite or the event organizer for a private event link. An event link gives access only to that event. Open the link in this private chat and don't forward it.",
+	accessFull:      "The bot has reached its limit of %d active accounts. Your invite was not used. Try the same link again when a spot opens, or contact the administrator.",
 	chooseSponsor:   "Choose who will cover the guest's share.",
 	askManual:       "Send the guest's name (1–48 characters). %s will cover their share.",
 	addedPerson:     "Guest added.",
@@ -170,9 +173,11 @@ var ru = messages{
 	askTTL:          "Текущий срок для новых ссылок: %d дн. Отправьте целое число от 1 до 365. Срок действующих ссылок не изменится.",
 	badTTL:          "Введите целое число от 1 до 365.",
 	ttlSet:          "Срок действия новых ссылок: %d дн.",
-	inviteLink:      "Перешлите одноразовое приглашение:\nСобытие: %s\nУчастник: %s\n%s\nДействует до: %s",
-	badInvite:       "Приглашение недействительно, истекло или уже использовано. Если вы ещё не вступили, попросите организатора прислать новую ссылку.",
+	inviteLink:      "Отправьте одноразовое приглашение только этому участнику в личном чате. Ссылка даёт доступ только к этому событию.\nСобытие: %s\nУчастник: %s\n%s\nДействует до: %s",
+	badInvite:       "Приглашение недействительно, истекло, уже использовано или недоступно вам. Если вам всё ещё нужен доступ, попросите отправителя прислать новую ссылку.",
 	joined:          "Вы присоединились к событию.",
+	accessRequired:  "Для доступа к боту нужно приглашение. Ваш ID в Telegram: %d. Попросите администратора прислать приглашение в бот или организатора — личную ссылку на событие. Такая ссылка даёт доступ только к этому событию. Откройте её в этом личном чате и не пересылайте другим.",
+	accessFull:      "В боте достигнут лимит в %d активных аккаунтов. Приглашение не использовано. Попробуйте открыть ту же ссылку, когда освободится место, или обратитесь к администратору.",
 	chooseSponsor:   "Выберите, кто будет оплачивать долю нового участника.",
 	askManual:       "Отправьте имя нового участника (1–48 символов). Его долю оплатит %s.",
 	addedPerson:     "Участник добавлен.",

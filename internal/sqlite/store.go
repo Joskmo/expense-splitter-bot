@@ -106,24 +106,31 @@ func (s *Store) Update(ctx context.Context, id string, mutate func(*domain.Event
 		if err := mutate(&e); err != nil {
 			return err
 		}
-		if e.ID != id {
-			return errors.New("event ID cannot change")
-		}
-		data, err := json.Marshal(&e)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE events SET data = ? WHERE id = ?`, data, id); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM memberships WHERE event_id = ?`, id); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM invites WHERE event_id = ?`, id); err != nil {
-			return err
-		}
-		return insertLookups(ctx, tx, &e)
+		return saveEvent(ctx, tx, id, &e)
 	})
+}
+
+func saveEvent(ctx context.Context, tx *sql.Tx, id string, e *domain.Event) error {
+	if e.ID != id {
+		return errors.New("event ID cannot change")
+	}
+	data, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE events SET data = ? WHERE id = ?`, data, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM memberships WHERE event_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM invites WHERE event_id = ?`, id); err != nil {
+		return err
+	}
+	if err := insertLookups(ctx, tx, e); err != nil {
+		return err
+	}
+	return pruneGuestScopes(ctx, tx, id)
 }
 
 func (s *Store) Language(ctx context.Context, uid int64) (string, error) {

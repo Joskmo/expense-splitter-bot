@@ -104,27 +104,17 @@ func (r request) issueLink(id string, memberID int, name string) error {
 		r.inviteAnotherButton(id), eventButton(r.m.people, "people", id), r.backButton(id))
 }
 
-func (r request) claimInvite(token string) error {
-	if !validToken(token) {
-		return r.say(r.m.badInvite, r.homeButton())
-	}
-	id, err := r.repo.FindInvite(r.ctx, domain.Hash(token))
-	if err != nil || id == "" {
-		return r.say(r.m.badInvite, r.homeButton())
-	}
-	var joined *domain.Event
-	err = r.repo.Update(r.ctx, id, func(e *domain.Event) error {
-		if e.Claim(r.u.UserID, token, time.Now()) != nil {
-			return errInput
-		}
-		joined = e
-		return nil
-	})
-	if errors.Is(err, errInput) {
-		return r.say(r.m.badInvite, r.homeButton())
-	}
+func (r request) claimInvite(token string, allowed bool) error {
+	joined, err := r.repo.ClaimEvent(r.ctx, token, r.u.UserID, r.u.Name, time.Now(), r.adminID)
 	if err != nil {
-		return r.storageError()
+		return r.inviteFailure(err, allowed)
+	}
+	if !allowed {
+		r.guest = true
+		r.scopes = make(map[string]bool, 1)
+	}
+	if r.guest {
+		r.scopes[joined.ID] = true
 	}
 	return r.eventView(joined, r.m.joined)
 }

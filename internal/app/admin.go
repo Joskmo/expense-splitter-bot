@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Joskmo/expense-splitter-bot/internal/access"
 	"github.com/Joskmo/expense-splitter-bot/internal/telegram"
 )
 
@@ -25,6 +26,8 @@ const (
 	adminLinks
 	adminAskRevoke
 	adminRevoke
+	adminAskApprove
+	adminApprove
 )
 
 type adminAction struct {
@@ -110,13 +113,13 @@ func (r request) adminDispatch(a adminAction) error {
 		return r.adminAskTarget(a.kind, "")
 	case adminUsers:
 		return r.adminUserList(a.page)
-	case adminUser, adminAskBlock, adminAskRestore:
+	case adminUser, adminAskBlock, adminAskRestore, adminAskApprove:
 		return r.adminShowUser(a)
 	case adminLinks:
 		return r.adminInviteList(a.page)
 	case adminAskRevoke:
 		return r.adminConfirmRevoke(a.id)
-	case adminInvite, adminGrant, adminBlock, adminRestore, adminRevoke:
+	case adminInvite, adminGrant, adminBlock, adminRestore, adminRevoke, adminApprove:
 		// Consume the keyboard before a write, even if the store or send fails.
 		r.clear()
 		switch a.kind {
@@ -124,17 +127,34 @@ func (r request) adminDispatch(a adminAction) error {
 			return r.adminIssueInvite(a.id)
 		case adminRevoke:
 			return r.adminRevokeInvite(a.id)
+		case adminApprove:
+			return r.adminPromoteGuest(a.id)
 		default:
-			return r.adminSetUser(a.id, a.kind == adminBlock)
+			return r.adminSetUser(a)
 		}
 	}
 	return r.stale()
 }
 
 func (r request) adminPanel() error {
+	r.clear()
+	users, err := r.acl.Users(r.ctx)
+	if err != nil {
+		return r.storageError()
+	}
+	active, requests := 1, 0 // The configured administrator always occupies one slot.
+	for _, user := range users {
+		if user.ID == r.adminID || user.Blocked {
+			continue
+		}
+		active++
+		if pendingHostRequest(user) {
+			requests++
+		}
+	}
 	m := r.adminMessages()
 	d := &adminDialog{}
-	return r.show(&dialogue{admin: d}, fmt.Sprintf(m.panel, r.adminID),
+	return r.show(&dialogue{admin: d}, fmt.Sprintf(m.panel, r.adminID, active, access.MaxUsers, requests),
 		d.row(m.invite, adminAction{kind: adminInvite}),
 		d.row(m.personal, adminAction{kind: adminAskPersonal}),
 		d.row(m.users, adminAction{kind: adminUsers}),

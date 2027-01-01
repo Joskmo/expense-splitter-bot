@@ -67,7 +67,7 @@ func adminTestPayload(t *testing.T, r contractReply) string {
 	return m[1]
 }
 
-func TestAdminAccessGateProtectsExistingEvents(t *testing.T) {
+func TestAdminAccessGateAdmitsThroughValidInvitesOnly(t *testing.T) {
 	h := newContractHarness(t)
 	id := h.seed()
 	h.bot = app.New(h.db, &h.wire, &h.scan, contractUsername, adminTestID, h.db)
@@ -84,7 +84,7 @@ func TestAdminAccessGateProtectsExistingEvents(t *testing.T) {
 		t.Fatal("receipt from an unadmitted event owner reached the scanner")
 	}
 
-	const guest int64 = 810001
+	const guest, otherGuest int64 = 810001, 810002
 	e, err := domain.NewEvent("a", "Private", contractOwner, "owner")
 	if err != nil {
 		t.Fatal(err)
@@ -97,26 +97,53 @@ func TestAdminAccessGateProtectsExistingEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	otherSeat, err := e.Add(contractOwner, "Other friend", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherToken, err := e.Issue(contractOwner, otherSeat, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := h.db.Create(t.Context(), e); err != nil {
 		t.Fatal(err)
 	}
-	adminTestOK(t, h.text(guest, "/start "+token))
-	if _, ok := h.event("a").MemberFor(guest); ok {
-		t.Fatal("an event invite bypassed admission")
+	claimed := h.text(guest, "/start "+token)
+	adminTestOK(t, claimed)
+	if !strings.Contains(claimed.text, "Private") {
+		t.Fatalf("claiming the event invite did not show the event: %q", claimed.text)
 	}
-	denied = h.text(guest, "/menu")
+	if _, ok := h.event(e.ID).MemberFor(guest); !ok {
+		t.Fatal("claiming the event invite did not join the new guest")
+	}
+	menu := h.text(guest, "/menu")
+	adminTestMenu(t, menu, false, false)
+	if !accessTestHasButton(menu, "open:"+e.ID) {
+		t.Fatalf("guest menu missing joined event %q: %+v", e.ID, menu.buttons)
+	}
+
+	adminTestOK(t, h.text(otherGuest, "/start "+token))
+	if _, ok := h.event(e.ID).MemberFor(otherGuest); ok {
+		t.Fatal("replaying a used event invite joined another guest")
+	}
+	accessTestRequireUser(t, h.db, otherGuest, false, false)
+	denied = h.text(otherGuest, "/menu")
 	adminTestMenu(t, denied, false, false)
 	message := strings.ToLower(denied.text)
-	if !strings.Contains(message, strconv.FormatInt(guest, 10)) ||
+	if !strings.Contains(message, strconv.FormatInt(otherGuest, 10)) ||
 		(!strings.Contains(message, "invit") && !strings.Contains(message, "link")) {
 		t.Fatalf("denial should show the guest's ID and invite instructions: %q", denied.text)
 	}
 	invite := adminTestButton(t, h.text(adminTestID, "/admin"), "Invite")
 	payload := adminTestPayload(t, h.click(adminTestID, invite))
-	adminTestOK(t, h.text(guest, "/start "+payload))
-	adminTestOK(t, h.text(guest, "/start "+token))
-	if _, ok := h.event("a").MemberFor(guest); !ok {
-		t.Fatal("the event invite did not work after admission")
+	adminTestOK(t, h.text(otherGuest, "/start "+payload))
+	adminTestMenu(t, h.text(otherGuest, "/menu"), true, false)
+	if _, ok := h.event(e.ID).MemberFor(otherGuest); ok {
+		t.Fatal("claiming a bot access invite joined the guest to the event")
+	}
+	adminTestOK(t, h.text(otherGuest, "/start "+otherToken))
+	if _, ok := h.event(e.ID).MemberFor(otherGuest); !ok {
+		t.Fatal("the second event invite did not work after admission")
 	}
 }
 
@@ -222,7 +249,7 @@ func TestAdminAccessManualGrantBlockAndRestore(t *testing.T) {
 func TestAdminAccessInvalidConfigurationFailsClosed(t *testing.T) {
 	h := newContractHarness(t)
 	h.seed()
-	if err := h.db.SetUser(t.Context(), contractOwner, false); err != nil {
+	if err := h.db.SetUser(t.Context(), contractOwner, false, adminTestID); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
