@@ -13,8 +13,8 @@ const (
 )
 
 var (
-	ErrFull          = errors.New("bot access is full")
-	ErrBlocked       = errors.New("bot access is blocked")
+	ErrFull          = errors.New("access is full")
+	ErrBlocked       = errors.New("access is blocked")
 	ErrInvalidInvite = errors.New("invalid invite")
 )
 
@@ -32,9 +32,16 @@ type Invite struct {
 	Expires time.Time
 }
 
-type Store interface {
+// Reader provides the current access state for an account.
+type Reader interface {
 	// User reports whether the user was found. An unknown user is not an error.
 	User(ctx context.Context, uid int64) (User, bool, error)
+	// GuestEvents returns the guest's current explicitly claimed event IDs, not legacy memberships.
+	GuestEvents(ctx context.Context, uid int64) ([]string, error)
+}
+
+type Store interface {
+	Reader
 	// Users lists all managed users, active and blocked, in stable order.
 	Users(ctx context.Context) ([]User, error)
 	// SetUser records an explicit admin decision, preserving any existing name and role.
@@ -42,8 +49,6 @@ type Store interface {
 	// only their current event grants; if none remain, it removes the row instead.
 	// Blocking clears any pending host request and is allowed at capacity.
 	SetUser(ctx context.Context, uid int64, blocked bool, adminID int64) error
-	// GuestEvents returns the guest's current explicitly claimed event IDs, not legacy memberships.
-	GuestEvents(ctx context.Context, uid int64) ([]string, error)
 	// RequestHost marks an active guest's host request as pending. If the user is
 	// ineligible or already requested, it returns false, nil without changes.
 	RequestHost(ctx context.Context, uid int64) (bool, error)

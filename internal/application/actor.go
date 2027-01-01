@@ -10,11 +10,15 @@ import (
 
 const MaxAdminID = 4503599627370495
 
-func HasAccessStore(store access.Store) bool {
-	if store == nil {
+func HasAccessStore(store access.Reader) bool {
+	return hasDependency(store)
+}
+
+func hasDependency(dep any) bool {
+	if dep == nil {
 		return false
 	}
-	v := reflect.ValueOf(store)
+	v := reflect.ValueOf(dep)
 	switch v.Kind() {
 	case reflect.Chan, reflect.Func, reflect.Map, reflect.Pointer, reflect.Slice:
 		return !v.IsNil()
@@ -33,7 +37,7 @@ type Actor struct {
 }
 
 // LookupActor replaces the actor's role and scopes with the current ACL state.
-func LookupActor(ctx context.Context, acl access.Store, adminID int64, a Actor) (actor Actor, found bool, blocked bool, err error) {
+func LookupActor(ctx context.Context, acl access.Reader, adminID int64, a Actor) (actor Actor, found bool, blocked bool, err error) {
 	a.Guest, a.HostRequested, a.Scopes = false, false, nil
 	if !HasAccessStore(acl) || adminID <= 0 || adminID > MaxAdminID {
 		return a, false, false, ErrUnavailable
