@@ -10,11 +10,13 @@ import (
 )
 
 // Entry is an expense draft with its write key and expected event state.
-// Only the trusted chat manual flow may omit Snapshot.
 type Entry struct {
 	Key, Currency, Snapshot string
 	Draft                   domain.ExpenseDraft
 	At                      time.Time
+
+	// AllowCurrentRoster lets the trusted manual chat flow omit Snapshot.
+	AllowCurrentRoster bool
 }
 
 func ValidRequestID(id string) bool {
@@ -42,6 +44,9 @@ func (a Actor) Record(ctx context.Context, repo EventStore, id string, entry Ent
 func (a Actor) Post(e *domain.Event, entry Entry) error {
 	if !a.CanAccess(e, false) {
 		return ErrDenied
+	}
+	if entry.Snapshot == "" && (!entry.AllowCurrentRoster || len(entry.Draft.Lines) != 0) {
+		return domain.ErrExpenseStale
 	}
 	if e.CurrencyCode() != entry.Currency {
 		return domain.ErrCurrencyMismatch

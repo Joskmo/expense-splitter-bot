@@ -178,7 +178,13 @@ func (r request) miniCreate(in MiniInput) (*domain.Event, error) {
 	}
 	// The event ID itself is the durable create key, scoped to this actor.
 	id := domain.Hash("mini:event:" + strconv.FormatInt(r.ID, 10) + ":" + in.RequestID)[:26]
-	e, err := r.Actor.Create(r.ctx, r.repo, id, in.Title, r.m.Owner, in.Currency, true)
+	e, err := r.Actor.Create(r.ctx, r.repo, application.EventSpec{
+		ID:            id,
+		Title:         in.Title,
+		FallbackName:  r.m.Owner,
+		Currency:      in.Currency,
+		ReuseExisting: true,
+	})
 	if err != nil {
 		return nil, miniActorError(err)
 	}

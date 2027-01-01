@@ -44,13 +44,12 @@ type Ledger struct {
 	acl     access.Reader
 	adminID int64
 	rt      *coordination.Runtime
-	now     func() time.Time
 }
 
 // NewLedger requires a coordination runtime. Share it with other operations
 // that must serialize with the ledger for the same account.
 func NewLedger(repo EventStore, acl access.Reader, adminID int64, rt *coordination.Runtime) *Ledger {
-	return &Ledger{repo: repo, acl: acl, adminID: adminID, rt: rt, now: time.Now}
+	return &Ledger{repo: repo, acl: acl, adminID: adminID, rt: rt}
 }
 
 func (l *Ledger) admit(ctx context.Context, user Identity) (Actor, *coordination.Lease, error) {
@@ -95,7 +94,12 @@ func (l *Ledger) Create(ctx context.Context, user Identity, cmd CreateEvent) (Ov
 	}
 	// The event ID is the durable create key, scoped to this actor.
 	id := domain.Hash("ledger:event:" + strconv.FormatInt(actor.ID, 10) + ":" + cmd.RequestID)[:26]
-	e, err := actor.Create(ctx, l.repo, id, cmd.Title, "", cmd.Currency, true)
+	e, err := actor.Create(ctx, l.repo, EventSpec{
+		ID:            id,
+		Title:         cmd.Title,
+		Currency:      cmd.Currency,
+		ReuseExisting: true,
+	})
 	if err != nil {
 		return Overview{}, err
 	}
@@ -149,22 +153,12 @@ func (l *Ledger) Record(ctx context.Context, user Identity, cmd RecordExpense) (
 	if !ValidRequestID(cmd.RequestID) {
 		return Overview{}, ErrInvalid
 	}
-	if cmd.Snapshot == "" {
-		// Check access before returning a stale error for an event.
-		if _, err := actor.Open(ctx, l.repo, cmd.EventID); err != nil {
-			return Overview{}, err
-		}
-		return Overview{}, domain.ErrExpenseStale
-	}
-	if l.now == nil {
-		return Overview{}, fmt.Errorf("ledger requires a clock to record expenses: %w", ErrUnavailable)
-	}
 	e, err := actor.Record(ctx, l.repo, cmd.EventID, Entry{
 		Key:      "ledger:" + strconv.FormatInt(actor.ID, 10) + ":" + cmd.RequestID,
 		Currency: cmd.Currency,
 		Snapshot: cmd.Snapshot,
 		Draft:    cmd.Draft,
-		At:       l.now(),
+		At:       time.Now().UTC(),
 	})
 	if err != nil {
 		return Overview{}, err

@@ -9,28 +9,33 @@ import (
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 )
 
-// Create adds an event for an already authorized host. When retry is true, the
+type EventSpec struct {
+	ID, Title, FallbackName, Currency string
+	ReuseExisting                     bool
+}
+
+// Create adds an event for an already authorized host. With ReuseExisting, the
 // ID is a durable create key and an existing event is returned only to its owner.
-func (a Actor) Create(ctx context.Context, repo EventStore, id, title, fallbackName, currency string, retry bool) (*domain.Event, error) {
+func (a Actor) Create(ctx context.Context, repo EventStore, spec EventSpec) (*domain.Event, error) {
 	if a.Guest {
 		return nil, ErrDenied
 	}
-	if !ValidToken(id) {
+	if !ValidToken(spec.ID) {
 		return nil, ErrInvalid
 	}
-	if retry {
-		existing, err := repo.Get(ctx, id)
+	if spec.ReuseExisting {
+		existing, err := repo.Get(ctx, spec.ID)
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			return nil, err
 		}
 		if existing != nil {
-			if existing.ID != id || !a.CanAccess(existing, true) {
+			if existing.ID != spec.ID || !a.CanAccess(existing, true) {
 				return nil, ErrDenied
 			}
 			return existing, nil
 		}
 	}
-	e, err := NewEvent(id, title, a, fallbackName, currency)
+	e, err := newEvent(a, spec)
 	switch {
 	case errors.Is(err, domain.ErrCurrencyMismatch):
 		return nil, err
@@ -44,7 +49,7 @@ func (a Actor) Create(ctx context.Context, repo EventStore, id, title, fallbackN
 }
 
 func (a Actor) Open(ctx context.Context, repo EventStore, id string) (*domain.Event, error) {
-	if !ValidToken(id) {
+	if id == "" {
 		return nil, ErrInvalid
 	}
 	if !a.AllowsEvent(id) {
@@ -79,7 +84,7 @@ func (a Actor) VisibleEvents(ctx context.Context, repo EventStore) ([]domain.Eve
 
 // UpdateEvent checks access on the event loaded in the write transaction.
 func (a Actor) UpdateEvent(ctx context.Context, repo EventStore, id string, owner bool, mutate func(*domain.Event) error) error {
-	if !ValidToken(id) {
+	if id == "" {
 		return ErrInvalid
 	}
 	err := repo.Update(ctx, id, func(e *domain.Event) error {
@@ -94,19 +99,19 @@ func (a Actor) UpdateEvent(ctx context.Context, repo EventStore, id string, owne
 	return err
 }
 
-func NewEvent(id, title string, a Actor, fallbackName, code string) (*domain.Event, error) {
+func newEvent(a Actor, spec EventSpec) (*domain.Event, error) {
 	name := strings.TrimSpace(a.Name)
 	if name == "" {
-		name = fallbackName
+		name = spec.FallbackName
 	}
 	if runes := []rune(name); len(runes) > 48 {
 		name = strings.TrimSpace(string(runes[:48]))
 	}
-	e, err := domain.NewEvent(id, title, a.ID, name)
+	e, err := domain.NewEvent(spec.ID, spec.Title, a.ID, name)
 	if err != nil {
 		return nil, err
 	}
-	if err := e.SetCurrency(a.ID, code); err != nil {
+	if err := e.SetCurrency(a.ID, spec.Currency); err != nil {
 		return nil, domain.ErrCurrencyMismatch
 	}
 	return e, nil

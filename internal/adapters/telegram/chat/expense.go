@@ -62,11 +62,12 @@ func (r request) recordExpense(d *dialogue, updateID int64, draft domain.Expense
 		snapshot = x.snapshot
 	}
 	event, err := r.actor().Record(r.ctx, r.repo, d.eventID, application.Entry{
-		Key:      strconv.FormatInt(updateID, 10),
-		Currency: d.currency,
-		Snapshot: snapshot,
-		Draft:    draft,
-		At:       time.Now().UTC(),
+		Key:                strconv.FormatInt(updateID, 10),
+		Currency:           d.currency,
+		Snapshot:           snapshot,
+		Draft:              draft,
+		At:                 time.Now().UTC(),
+		AllowCurrentRoster: d.step == spendStep && d.receipt == nil,
 	})
 	if errors.Is(err, domain.ErrDuplicate) {
 		return r.eventView(event, r.m.AlreadySaved)

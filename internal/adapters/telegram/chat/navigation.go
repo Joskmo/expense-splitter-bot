@@ -82,7 +82,12 @@ func (r request) setLanguage(lang string) error {
 
 func (r request) createEvent(title string) error {
 	defaultCode := domain.CurrencyForLanguage(r.u.Language)
-	e, err := r.actor().Create(r.ctx, r.repo, rand.Text(), title, r.m.Owner, defaultCode, false)
+	e, err := r.actor().Create(r.ctx, r.repo, application.EventSpec{
+		ID:           rand.Text(),
+		Title:        title,
+		FallbackName: r.m.Owner,
+		Currency:     defaultCode,
+	})
 	switch {
 	case errors.Is(err, application.ErrDenied):
 		r.clear()
