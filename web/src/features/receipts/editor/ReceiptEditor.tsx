@@ -1,8 +1,11 @@
 import { ArrowDown, ArrowLeft, ArrowRight, Check, ChevronRight, EyeOff, Minus, Pencil, Plus, Search, Users, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent, ReactNode } from 'react';
-import { call, errorText } from '@/shared/api/client';
-import { money, parseAmount, portion, t, uid } from '@/shared/lib/kit';
+import { call } from '@/shared/api/client';
+import { errorText } from '@/shared/api/errors';
+import { money, parseAmount, portion } from '@/shared/lib/money';
+import { t } from '@/shared/lib/i18n';
+import { uid } from '@/shared/lib/requestId';
 import { reviewTotals } from '../model/receiptReview';
 import type { Draft, EventData, Lang, Line, Output } from '@/shared/api/contracts';
 import './receipt.css';

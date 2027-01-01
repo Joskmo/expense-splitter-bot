@@ -1,9 +1,11 @@
 import { ArrowLeft, Check, WalletCards } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { call, errorText, tg } from '@/shared/api/client';
+import { call } from '@/shared/api/client';
+import { errorText } from '@/shared/api/errors';
+import { tg } from '@/shared/telegram/webApp';
 import { EventView } from '@/pages/event/EventView';
 import { Home } from '@/pages/home/Home';
-import { t } from '@/shared/lib/kit';
+import { t } from '@/shared/lib/i18n';
 import { ReceiptEditor } from '@/features/receipts/editor/ReceiptEditor';
 import type { Draft, EventData, Lang, Output } from '@/shared/api/contracts';
 

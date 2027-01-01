@@ -1,7 +1,8 @@
 import { ArrowLeft, RefreshCw } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { call, errorText } from '@/shared/api/client';
-import { t } from '@/shared/lib/kit';
+import { call } from '@/shared/api/client';
+import { errorText } from '@/shared/api/errors';
+import { t } from '@/shared/lib/i18n';
 import type { AdminAccount, Lang } from '@/shared/api/contracts';
 import './admin.css';
 

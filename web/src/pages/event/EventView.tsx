@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowLeftRight, ChartPie, List, Pencil, ReceiptText, RefreshCw, Settings, Users, Wallet } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { t } from '@/shared/lib/kit';
+import { t } from '@/shared/lib/i18n';
 import type { Draft } from '@/shared/api/contracts';
 import { EventExpenseDetail, EventHistory } from '@/features/expenses/EventHistory';
 import type { ExpenseFilter } from '@/features/expenses/EventHistory';
@@ -9,8 +9,10 @@ import { EventAddMember, EventInvite, EventSettings } from '@/features/participa
 import { EventManual } from '@/features/expenses/EventManual';
 import { EventPeople } from '@/features/participants/EventPeople';
 import { EventScan } from '@/features/receipts/scan/EventScan';
-import { EventSubhead, EventWriteLock, balanceLabel, eventMoney } from '@/entities/event/eventShared';
-import type { EventContext } from '@/entities/event/eventShared';
+import { EventSubhead } from '@/entities/event/EventControls';
+import { EventWriteLock } from '@/entities/event/useEventRequest';
+import { balanceLabel, eventMoney } from '@/entities/event/format';
+import type { EventContext } from '@/entities/event/useEventRequest';
 import './event.css';
 
 type EventViewProps = EventContext & {

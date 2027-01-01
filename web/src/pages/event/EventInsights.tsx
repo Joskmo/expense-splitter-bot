@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowRight, ArrowUpRight, CircleCheck } from 'lucide-react';
-import { t } from '@/shared/lib/kit';
-import type { EventContext } from '@/entities/event/eventShared';
-import { eventMoney, seatName } from '@/entities/event/eventShared';
+import { t } from '@/shared/lib/i18n';
+import type { EventContext } from '@/entities/event/useEventRequest';
+import { eventMoney, seatName } from '@/entities/event/format';
 
 type InsightProps = Pick<EventContext, 'event' | 'lang'>;
 

@@ -1,4 +1,4 @@
-import type { Lang, Line } from '@/shared/api/contracts';
+import type { Line } from '@/shared/api/contracts';
 
 // Match the server's per-amount limit, in minor units regardless of scale.
 const maxAmount = 1_000_000_000_000n;
@@ -51,14 +51,4 @@ export function portion({ amount, quantity, kept }: Line): number {
 
   const units = BigInt(quantity);
   return Number((BigInt(amount) * BigInt(kept) + units / 2n) / units);
-}
-
-export function uid(): string {
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-export function t(lang: Lang, ru: string, en: string): string {
-  return lang === 'ru' ? ru : en;
 }

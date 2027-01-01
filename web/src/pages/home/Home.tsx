@@ -2,8 +2,10 @@ import { ArrowLeft, ChevronRight, Plus, Shield, Users, WalletCards } from 'lucid
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Admin } from '@/features/admin/Admin';
-import { errorText } from '@/shared/api/client';
-import { money, t, uid } from '@/shared/lib/kit';
+import { errorText } from '@/shared/api/errors';
+import { money } from '@/shared/lib/money';
+import { t } from '@/shared/lib/i18n';
+import { uid } from '@/shared/lib/requestId';
 import type { Lang, Summary } from '@/shared/api/contracts';
 
 type HomeProps = { lang: Lang } & (
