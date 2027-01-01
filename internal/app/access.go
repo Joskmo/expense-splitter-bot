@@ -105,7 +105,7 @@ func (r request) redeemAccessInvite(payload string, allowed bool) error {
 
 func (r request) startPayload() string {
 	// The Telegram decoder only forwards input from the sender's private chat.
-	if r.u.CallbackID != "" || r.u.Data != "" || r.u.PhotoID != "" {
+	if r.u.CallbackID != "" || r.u.Data != "" || r.u.PhotoID != "" || r.u.Forward != nil || r.u.Shared != nil {
 		return ""
 	}
 	text := strings.TrimSpace(r.u.Text)

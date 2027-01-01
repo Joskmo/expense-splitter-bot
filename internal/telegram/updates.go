@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 )
 
@@ -10,6 +11,9 @@ type Update struct {
 	ID, UserID                                      int64
 	Name, Language, Text, PhotoID, CallbackID, Data string
 	MessageID                                       int64 // Editable callback origin; zero otherwise.
+	OriginID                                        int64 // Accessible private callback origin; zero otherwise.
+	Forward                                         *Forward
+	Shared                                          *SharedUser
 }
 
 type user struct {
@@ -58,6 +62,9 @@ type wireUpdate struct {
 			ID       string `json:"file_id"`
 			MIMEType string `json:"mime_type"`
 		} `json:"document"`
+		ForwardOrigin json.RawMessage `json:"forward_origin"`
+		LegacyForward json.RawMessage `json:"forward_from"`
+		UsersShared   json.RawMessage `json:"users_shared"`
 	} `json:"message"`
 	Callback *struct {
 		ID      string `json:"id"`
@@ -74,20 +81,30 @@ type wireUpdate struct {
 
 func (w wireUpdate) update() Update {
 	u := Update{ID: w.ID}
-	if m := w.Message; m != nil && m.Chat.isPrivateFor(m.From) {
+	if m := w.Message; m != nil {
+		if !m.Chat.isPrivateFor(m.From) {
+			return u
+		}
+		u.Forward = decodeForward(m.ForwardOrigin, m.LegacyForward)
+		if u.Forward == nil {
+			u.Shared = decodeShared(m.UsersShared)
+		}
 		photoID := largestPhoto(m.Photo)
 		if d := m.Document; photoID == "" && d != nil && (d.MIMEType == "image/png" || d.MIMEType == "image/jpeg") {
 			photoID = d.ID
 		}
-		if m.Text != "" || photoID != "" {
+		if m.Text != "" || photoID != "" || u.Forward != nil || u.Shared != nil {
 			u.UserID, u.Name, u.Language = m.From.ID, m.From.Name, m.From.Language
 			u.Text, u.PhotoID = m.Text, photoID
 		}
 	} else if q := w.Callback; q != nil && q.Message.Chat.isPrivateFor(q.From) && q.ID != "" && q.Data != "" {
 		u.UserID, u.Name, u.Language = q.From.ID, q.From.Name, q.From.Language
 		u.CallbackID, u.Data = q.ID, q.Data
-		if m := q.Message; m.ID > 0 && m.Date > 0 && m.Text != "" && !strings.Contains(m.Text, "?start=") {
-			u.MessageID = m.ID
+		if m := q.Message; m.ID > 0 && m.Date > 0 {
+			u.OriginID = m.ID
+			if m.Text != "" && !strings.Contains(m.Text, "?start=") {
+				u.MessageID = m.ID
+			}
 		}
 	}
 	return u

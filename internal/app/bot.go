@@ -152,6 +152,9 @@ func (b *Bot) Handle(ctx context.Context, u telegram.Update) error {
 	if b.acl == nil || b.adminID <= 0 || b.adminID > maxAccessAdminID {
 		return errors.Join(answerErr, r.accessError())
 	}
+	if r.staleKeyboardCallback() {
+		return answerErr
+	}
 	lang, err := b.repo.Language(ctx, u.UserID)
 	if err != nil {
 		return errors.Join(answerErr, r.accessError())
@@ -161,6 +164,9 @@ func (b *Bot) Handle(ctx context.Context, u telegram.Update) error {
 }
 
 func (r request) route() error {
+	if r.u.Shared != nil && r.u.Forward == nil && !r.isAdmin() {
+		return nil
+	}
 	if allowed, err := r.admit(); !allowed || err != nil {
 		return err
 	}
@@ -177,7 +183,7 @@ func (r request) route() error {
 		return nil
 	}
 	text := strings.TrimSpace(r.u.Text)
-	if strings.HasPrefix(text, "/") {
+	if r.u.Forward == nil && strings.HasPrefix(text, "/") {
 		return r.command(text)
 	}
 	d := r.steps[r.u.UserID]
@@ -185,7 +191,10 @@ func (r request) route() error {
 		if d != nil && d.step == photoStep {
 			return r.scanPhoto(d)
 		}
-		return r.photoHelp()
+		return r.unexpectedInput(true)
+	}
+	if r.u.Forward != nil {
+		return nil
 	}
 	if r.u.Text != "" && d != nil {
 		switch d.step {
@@ -212,7 +221,7 @@ func (r request) route() error {
 		}
 	}
 	if r.u.Text != "" {
-		return r.say(r.m.useMenu, r.homeButton())
+		return r.unexpectedInput(false)
 	}
 	return nil
 }
@@ -237,8 +246,19 @@ func (r request) command(text string) error {
 	case "/settings":
 		return r.settings()
 	default:
-		return r.say(r.m.useMenu, r.homeButton())
+		return r.unexpectedInput(false)
 	}
+}
+
+func (r request) unexpectedInput(photo bool) error {
+	d := r.steps[r.u.UserID]
+	if r.isAdmin() && d != nil && d.admin != nil && d.admin.confirmingTarget {
+		return r.say(r.adminMessages().targetPending)
+	}
+	if photo {
+		return r.photoHelp()
+	}
+	return r.say(r.m.useMenu, r.homeButton())
 }
 
 func (r request) commandForBot(word string) (string, bool) {
@@ -339,7 +359,13 @@ func (r request) updateEvent(id string, owner bool, mutate func(*domain.Event) e
 	})
 }
 
-func (r request) clear() { delete(r.steps, r.u.UserID) }
+func (r request) clear() {
+	d := r.steps[r.u.UserID]
+	delete(r.steps, r.u.UserID)
+	if d != nil && d.admin != nil {
+		r.adminClosePicker(d.admin)
+	}
+}
 
 func (r request) show(d *dialogue, text string, rows ...[]telegram.Button) error {
 	r.clear()

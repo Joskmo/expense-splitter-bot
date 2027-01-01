@@ -31,10 +31,26 @@ func (r request) say(text string, rows ...[]telegram.Button) error {
 			keyboard = append(keyboard, row)
 		}
 	}
+	store, messenger, tracked := r.keyboardPorts()
 	if r.editMessageID > 0 && !strings.Contains(text, "?start=") {
 		if editor, ok := r.tg.(messageEditor); ok && editor.Edit(r.ctx, r.u.UserID, r.editMessageID, text, keyboard) == nil {
+			if tracked {
+				if len(keyboard) == 0 {
+					r.forgetEditedKeyboard(store)
+				} else {
+					r.recordKeyboard(store, messenger, r.editMessageID)
+				}
+			}
 			return nil
 		}
+	}
+	if tracked && len(keyboard) != 0 {
+		mid, err := messenger.SendScreen(r.ctx, r.u.UserID, text, keyboard)
+		if err != nil {
+			return errSend
+		}
+		r.recordKeyboard(store, messenger, mid)
+		return nil
 	}
 	if r.tg.Send(r.ctx, r.u.UserID, text, keyboard) != nil {
 		return errSend

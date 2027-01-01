@@ -2,42 +2,10 @@ import { Camera, ImagePlus, Keyboard, Pencil, ShieldCheck } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { call, tg } from './api';
 import { t } from './kit';
+import { acceptsPhoto, imagePayload, PhotoError } from './photo';
 import type { Draft } from './types';
 import { EventFeedback, EventProgress, EventSubhead, useEventRequest } from './eventShared';
 import type { EventContext } from './eventShared';
-
-const imageLimit = 10 * 1024 * 1024;
-
-function validImage(file: File) {
-  return file.size > 0 && file.size <= imageLimit && (!file.type || file.type === 'image/png' || file.type === 'image/jpeg');
-}
-
-function imagePayload(file: File, signal: AbortSignal): Promise<string> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) { reject(new Error('aborted')); return; }
-    if (!validImage(file)) {
-      reject(new Error('invalid'));
-      return;
-    }
-    const reader = new FileReader();
-    const abort = () => reader.abort();
-    signal.addEventListener('abort', abort, { once: true });
-    reader.onabort = () => reject(new Error('aborted'));
-    reader.onerror = () => reject(new Error('unreadable'));
-    reader.onloadend = () => signal.removeEventListener('abort', abort);
-    reader.onload = () => {
-      const image = typeof reader.result === 'string' ? reader.result.split(',', 2)[1] : undefined;
-      if (!image || !(image.startsWith('/9j/') || image.startsWith('iVBORw0KGgo'))) reject(new Error('invalid'));
-      else resolve(image);
-    };
-    try {
-      reader.readAsDataURL(file);
-    } catch (error) {
-      signal.removeEventListener('abort', abort);
-      reject(error);
-    }
-  });
-}
 
 type ScanProps = EventContext & { onBack: () => void; onManual: () => void; onEdit: (draft: Draft) => void };
 type ScanSource = { qr: string } | { file: File };
@@ -50,6 +18,10 @@ export function EventScan(props: ScanProps) {
   const [file, setFile] = useState<File | null>(null);
   const [message, setMessage] = useState('');
   const [fileError, setFileError] = useState('');
+  const photoError = request.error instanceof PhotoError ? request.error : null;
+  const photoErrorText = fileError || (photoError && (photoError.kind === 'invalid'
+    ? t(lang, 'Не удалось открыть JPEG или PNG. Возможно, файл повреждён или не поддерживается.', 'Couldn’t open the JPEG or PNG. The file may be damaged or unsupported.')
+    : t(lang, 'Не удалось подготовить фото на этом устройстве.', 'Couldn’t prepare the photo on this device.')));
 
   function stopReader() {
     releaseReader.current?.();
@@ -62,6 +34,7 @@ export function EventScan(props: ScanProps) {
     setMessage('');
     const output = await request.run(async (signal) => {
       const sourceData = 'qr' in source ? { qr: source.qr } : { image: await imagePayload(source.file, signal) };
+      if (signal.aborted) throw new Error('aborted');
       const result = await call({ action: 'scan', eventId: event.id, currency: event.currency, ...sourceData }, signal);
       if (!result.draft) throw new Error('unavailable');
       return result;
@@ -126,7 +99,7 @@ export function EventScan(props: ScanProps) {
         </section>
       )}
       {message && <p className="panel muted" role="status">{message}</p>}
-      <EventFeedback lang={lang} error={request.error} onRefresh={() => void request.refresh(props)} />
+      <EventFeedback lang={lang} error={photoError ? null : request.error} onRefresh={() => void request.refresh(props)} />
       <section className="panel stack">
         <h3 className="row"><Camera size={19} aria-hidden="true" />{t(lang, 'QR-код', 'QR code')}</h3>
         <button className="btn primary" type="button" disabled={request.busy} onClick={openReader}>{t(lang, 'Открыть камеру Telegram', 'Open Telegram camera')}</button>
@@ -139,17 +112,22 @@ export function EventScan(props: ScanProps) {
       </section>
       <section className="panel stack">
         <h3 className="row"><ImagePlus size={19} aria-hidden="true" />{t(lang, 'Фото чека', 'Receipt photo')}</h3>
-        <label className="field">{t(lang, 'Выберите PNG или JPEG до 10 МиБ', 'Choose a PNG or JPEG up to 10 MiB')}
+        <label className="field">{t(lang, 'Выберите PNG или JPEG до 20 МиБ', 'Choose a PNG or JPEG up to 20 MiB')}
           <input type="file" accept="image/png,image/jpeg,.png,.jpeg,.jpg" disabled={request.busy} onChange={(e) => {
             const selected = e.currentTarget.files?.[0] ?? null;
-            const valid = selected !== null && validImage(selected);
+            const valid = selected !== null && acceptsPhoto(selected);
             setFile(valid ? selected : null);
-            setFileError(selected && !valid ? t(lang, 'Выберите непустое изображение JPEG или PNG до 10 МиБ.', 'Choose a nonempty JPEG or PNG up to 10 MiB.') : '');
+            setFileError(selected && !valid ? t(lang, 'Выберите непустое изображение JPEG или PNG до 20 МиБ.', 'Choose a nonempty JPEG or PNG up to 20 MiB.') : '');
             if (selected && !valid) e.currentTarget.value = '';
             request.clearError();
           }} />
         </label>
-        {fileError && <p className="error" role="alert">{fileError}</p>}
+        <p className="muted">{t(lang,
+          'Фото загружается только после нажатия «Отправить фото». Большие изображения обрабатываются на вашем устройстве перед отправкой.',
+          'The photo is uploaded only when you tap “Send photo”. Large images are processed on your device before upload.')}</p>
+        {photoErrorText && <p className="error" role="alert">{photoErrorText} {t(lang,
+          'Вместо этого можно отправить фото как файл в чате с ботом в Telegram.',
+          'You can send the photo as a file in the Telegram chat with the bot instead.')}</p>}
         <button className="btn" type="button" disabled={request.busy || !file} onClick={() => { if (file) { stopReader(); void scan({ file }); } }}>{t(lang, 'Отправить фото', 'Send photo')}</button>
       </section>
       <button className="btn event-manual-fallback" type="button" onClick={onManual}><Pencil size={17} aria-hidden="true" />{t(lang, 'Вместо этого ввести расход вручную', 'Enter an expense manually instead')}</button>

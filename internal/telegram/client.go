@@ -69,26 +69,44 @@ func (c *Client) Username(ctx context.Context) (string, error) {
 }
 
 func (c *Client) Send(ctx context.Context, uid int64, text string, rows [][]Button) error {
-	send := func(chunk string, keyboard [][]Button) error {
+	return c.send(ctx, uid, text, rows, nil)
+}
+
+func (c *Client) send(ctx context.Context, uid int64, text string, rows [][]Button, finalMessageID *int64) error {
+	paramsFor := func(chunk string, keyboard [][]Button) map[string]any {
 		params := messageParams(uid, chunk)
 		if len(keyboard) != 0 {
 			params["reply_markup"] = map[string][][]Button{"inline_keyboard": keyboard}
 		}
-		return c.call(ctx, "sendMessage", params, nil)
+		return params
 	}
 
 	start, units := 0, 0
 	for i, r := range text {
 		n := utf16.RuneLen(r)
 		if units+n > maxTextUnits {
-			if err := send(text[start:i], nil); err != nil {
+			if err := c.call(ctx, "sendMessage", paramsFor(text[start:i], nil), nil); err != nil {
 				return err
 			}
 			start, units = i, 0
 		}
 		units += n
 	}
-	return send(text[start:], rows)
+	params := paramsFor(text[start:], rows)
+	if finalMessageID == nil {
+		return c.call(ctx, "sendMessage", params, nil)
+	}
+	var result struct {
+		MessageID int64 `json:"message_id"`
+	}
+	if err := c.call(ctx, "sendMessage", params, &result); err != nil {
+		return err
+	}
+	if result.MessageID <= 0 {
+		return errors.New("telegram sendMessage: missing message ID")
+	}
+	*finalMessageID = result.MessageID
+	return nil
 }
 
 func messageParams(uid int64, text string) map[string]any {

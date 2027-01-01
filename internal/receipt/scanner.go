@@ -141,6 +141,40 @@ func readQR(ctx context.Context, photo []byte) string {
 	if err != nil {
 		return ""
 	}
+	if raw := scanQRRegions(ctx, rotated, true); raw != "" || ctx.Err() != nil {
+		return raw
+	}
+	// Partial JPEG MCU blocks at the original right and bottom edges can
+	// shift the QR sampling grid after rotation. Trim those edges only in
+	// the last two search views, leaving the original photo untouched.
+	const jpegBlockSize = 16
+	var trimRight, trimBottom int
+	if format == "jpeg" && cfg.Width >= 512 && cfg.Height >= 512 {
+		trimRight, trimBottom = cfg.Width%jpegBlockSize, cfg.Height%jpegBlockSize
+	}
+	align := trimRight != 0 || trimBottom != 0
+	third := rotated
+	if align {
+		third, err = rotated.Crop(0, trimRight, cfg.Height-trimBottom, cfg.Width-trimRight)
+		if err != nil {
+			return ""
+		}
+	}
+	if raw := scanQRRegions(ctx, third, false); raw != "" || ctx.Err() != nil {
+		return raw
+	}
+	// Cropping returns an RGBLuminanceSource that cannot rotate. Rotate the
+	// uncropped source again before applying the same trim at 180 degrees.
+	rotated, err = rotated.RotateCounterClockwise()
+	if err != nil || ctx.Err() != nil {
+		return ""
+	}
+	if align {
+		rotated, err = rotated.Crop(trimRight, trimBottom, cfg.Width-trimRight, cfg.Height-trimBottom)
+		if err != nil {
+			return ""
+		}
+	}
 	return scanQRRegions(ctx, rotated, true)
 }
 
