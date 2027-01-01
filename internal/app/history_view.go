@@ -1,0 +1,240 @@
+package app
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Joskmo/expense-splitter-bot/internal/domain"
+	"github.com/Joskmo/expense-splitter-bot/internal/telegram"
+)
+
+const historyDetailPageSize = 5
+
+type historyLabels struct {
+	expense, payer, recorded, share, oldShare, items string
+	edit, remove, restore, changes, details          string
+	prev, next, back                                 string
+	deleted, deletedNote, noChanges, revertButton    string
+	changed, edited, restored, reverted, commentEdit string
+	legacySplit, legacyReceipt, unknownMember        string
+}
+
+var historyEN = historyLabels{
+	expense: "Expense", payer: "Paid by", recorded: "Recorded", share: "Your share",
+	oldShare: "Your share before deletion", items: "Included items",
+	edit: "Edit", remove: "Delete", restore: "Restore", changes: "Changes", details: "Expense details",
+	prev: "← Previous", next: "Next →", back: "Back to history",
+	deleted: "Deleted", deletedNote: "Deleted — not counted in balances.", noChanges: "No changes yet.",
+	revertButton: "Revert to before change #%d",
+	changed:      "Changed", edited: "Edited", restored: "Restored", reverted: "Reverted", commentEdit: "comment changed",
+	legacySplit:   "Older expense: edits use the recorded shares because no split was saved.",
+	legacyReceipt: "Original receipt rows or quantities may be missing. Only saved portions can be edited.",
+	unknownMember: "Unknown participant",
+}
+
+var historyRU = historyLabels{
+	expense: "Расход", payer: "Оплатил(а)", recorded: "Дата записи", share: "Ваша доля",
+	oldShare: "Ваша доля до удаления", items: "Включённые позиции",
+	edit: "Изменить", remove: "Удалить", restore: "Восстановить", changes: "Изменения", details: "Детали расхода",
+	prev: "← Предыдущая", next: "Следующая →", back: "К истории",
+	deleted: "Удалено", deletedNote: "Расход удалён и не учитывается в балансе.", noChanges: "Изменений пока нет.",
+	revertButton: "Откатить до изменения #%d",
+	changed:      "Изменено", edited: "Отредактировано", restored: "Восстановлено", reverted: "Отменено изменение", commentEdit: "изменён комментарий",
+	legacySplit:   "Старый расход: при изменении используются прежние доли, так как схема деления не сохранена.",
+	legacyReceipt: "Исходные позиции или количества могли не сохраниться. Изменить можно только сохранённые части.",
+	unknownMember: "Неизвестный участник",
+}
+
+func (r request) historyLabels() *historyLabels {
+	if r.m == &ru {
+		return &historyRU
+	}
+	return &historyEN
+}
+
+func (r request) expenseDetail(e *domain.Event, v revision, page int, notice string) error {
+	viewer, active := e.MemberFor(r.u.UserID)
+	if !active {
+		return r.denied()
+	}
+	x, number := historyFind(e, v.key)
+	if x == nil {
+		return r.stale()
+	}
+	// Items stores only the portions that contributed to this expense.
+	lastPage := max(0, len(x.Items)-1) / historyDetailPageSize
+	if page < 0 || page > lastPage {
+		return r.stale()
+	}
+
+	labels := r.historyLabels()
+	d := historyDialogue(e, v)
+	code := d.currency
+	author := viewer.ID == x.Payer
+	var text strings.Builder
+	fmt.Fprintf(&text, "%s #%d · %s\n", labels.expense, number, historyMoney(x.Amount, code))
+	share := labels.share
+	if x.Deleted {
+		fmt.Fprintln(&text, labels.deletedNote)
+		share = labels.oldShare
+	}
+	fmt.Fprintf(&text, "%s: %s\n%s: %s\n", labels.payer, historyMemberName(e, x.Payer, labels),
+		share, historyMoney(x.Shares[viewer.ID], code))
+	if !x.CreatedAt.IsZero() {
+		fmt.Fprintf(&text, "%s: %s\n", labels.recorded, historyTime(x.CreatedAt))
+	}
+	fmt.Fprintf(&text, "\n%s\n", line(x.Comment))
+
+	if len(x.Items) > 0 {
+		fmt.Fprintf(&text, "\n%s", labels.items)
+		if lastPage > 0 {
+			fmt.Fprintf(&text, " · "+r.expenseLabels().historyPage, page+1, lastPage+1)
+		}
+		text.WriteByte('\n')
+		from := page * historyDetailPageSize
+		for _, item := range x.Items[from:min(from+historyDetailPageSize, len(x.Items))] {
+			fmt.Fprintf(&text, "• %s ×%d — %s\n", line(item.Name), item.Units(), historyMoney(item.Amount, code))
+		}
+	}
+	if x.LegacySplit() {
+		fmt.Fprintf(&text, "\n%s\n", labels.legacySplit)
+	}
+	if author && len(x.Items) > 0 && (len(x.Lines) == 0 || (x.LegacySplit() && x.CreatedAt.IsZero())) {
+		fmt.Fprintf(&text, "\n%s\n", labels.legacyReceipt)
+	}
+	if notice != "" {
+		fmt.Fprintf(&text, "\n%s\n", notice)
+	}
+
+	rows := r.historyPager(nil, d, revDetail, page, lastPage)
+	if author {
+		if x.Deleted {
+			rows = append(rows, d.button(labels.restore, revRestore, 0))
+		} else {
+			rows = append(rows, append(d.button(labels.edit, revEdit, page), d.button(labels.remove, revDelete, 0)...))
+		}
+	}
+	return r.show(d, strings.TrimSpace(text.String()), append(rows, d.button(labels.changes, revChanges, 0), r.historyBack(e.ID, v.from))...)
+}
+
+func (r request) expenseChanges(e *domain.Event, v revision, page int) error {
+	viewer, active := e.MemberFor(r.u.UserID)
+	if !active {
+		return r.denied()
+	}
+	x, number := historyFind(e, v.key)
+	if x == nil {
+		return r.stale()
+	}
+	count := len(x.Changes)
+	lastPage := max(0, count-1) / historyDetailPageSize
+	if page < 0 || page > lastPage {
+		return r.stale()
+	}
+
+	labels := r.historyLabels()
+	d := historyDialogue(e, v)
+	var text strings.Builder
+	fmt.Fprintf(&text, "%s · %s #%d\n", labels.changes, labels.expense, number)
+	if x.Deleted {
+		fmt.Fprintln(&text, labels.deletedNote)
+	}
+	if lastPage > 0 {
+		fmt.Fprintf(&text, r.expenseLabels().historyPage+"\n", page+1, lastPage+1)
+	}
+	if count == 0 {
+		fmt.Fprintln(&text, labels.noChanges)
+	}
+
+	canRevert := viewer.ID == x.Payer && !x.Deleted
+	var current domain.ExpenseDraft
+	if canRevert && count > 0 {
+		current = x.Draft()
+	}
+	var rows [][]telegram.Button
+	end := count - page*historyDetailPageSize
+	for i := end - 1; i >= max(0, end-historyDetailPageSize); i-- {
+		change := x.Changes[i]
+		kind := labels.changed
+		before := historyMoney(change.Before.Amount, d.currency)
+		switch change.Kind {
+		case "edit":
+			kind = labels.edited
+			afterComment := x.Comment
+			if i+1 < count {
+				afterComment = x.Changes[i+1].Before.Comment
+			}
+			if change.Before.Comment != afterComment {
+				kind += " · " + labels.commentEdit
+			}
+		case "delete":
+			kind = labels.deleted
+		case "restore":
+			kind = labels.restored
+			before += " (" + labels.deleted + ")"
+		case "revert":
+			kind = labels.reverted
+		}
+		fmt.Fprintf(&text, "\n#%d · %s · %s\n%s: %s → %s\n", i+1, historyTime(change.At),
+			historyMemberName(e, change.Actor, labels), kind, before, historyMoney(change.AfterAmount, d.currency))
+		if canRevert && change.Kind != "restore" {
+			before := change.Before
+			if before.Amount != current.Amount || before.Comment != current.Comment || !slices.Equal(before.Lines, current.Lines) {
+				rows = append(rows, d.button(fmt.Sprintf(labels.revertButton, i+1), revRevert, i))
+			}
+		}
+	}
+	rows = r.historyPager(rows, d, revChanges, page, lastPage)
+	return r.show(d, strings.TrimSpace(text.String()), append(rows, d.button(labels.details, revDetail, 0), r.historyBack(e.ID, v.from))...)
+}
+
+func historyFind(e *domain.Event, key string) (*domain.Expense, int) {
+	for i := range e.Expenses {
+		if e.Expenses[i].Key == key {
+			return &e.Expenses[i], i + 1
+		}
+	}
+	return nil, 0
+}
+
+func historyDialogue(e *domain.Event, v revision) *dialogue {
+	return &dialogue{eventID: e.ID, currency: e.CurrencyCode(), revision: &revision{
+		key: v.key, version: v.version, from: v.from,
+	}}
+}
+
+func (r request) historyPager(rows [][]telegram.Button, d *dialogue, kind actionKind, page, lastPage int) [][]telegram.Button {
+	labels := r.historyLabels()
+	var nav []telegram.Button
+	if page > 0 {
+		nav = append(nav, d.button(labels.prev, kind, page-1)...)
+	}
+	if page < lastPage {
+		nav = append(nav, d.button(labels.next, kind, page+1)...)
+	}
+	if len(nav) != 0 {
+		rows = append(rows, nav)
+	}
+	return rows
+}
+
+func (r request) historyBack(id string, page int) []telegram.Button {
+	return button(r.historyLabels().back, fmt.Sprintf("history:%s:%d", id, page))
+}
+
+func historyMemberName(e *domain.Event, id int, labels *historyLabels) string {
+	if name := memberName(e, id); name != "" {
+		return name
+	}
+	return labels.unknownMember
+}
+
+func historyMoney(amount int64, code string) string {
+	return domain.FormatMoney(amount, code) + " " + code
+}
+
+func historyTime(at time.Time) string {
+	return at.UTC().Format("2006-01-02 15:04 UTC")
+}

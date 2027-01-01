@@ -20,7 +20,12 @@ func (r request) eventView(e *domain.Event, prefix string) error {
 		}
 	}
 	var total, paid, share int64
+	hasLiveExpenses := false
 	for _, x := range e.Expenses {
+		if x.Deleted {
+			continue
+		}
+		hasLiveExpenses = true
 		total += x.Amount
 		if x.Payer == viewer.ID {
 			paid += x.Amount
@@ -37,7 +42,7 @@ func (r request) eventView(e *domain.Event, prefix string) error {
 	fmt.Fprintf(&text, "%s\n", line(e.Title))
 	fmt.Fprintf(&text, r.m.activeParticipants, active)
 	fmt.Fprintf(&text, " · "+r.m.eventCurrency+"\n\n", code)
-	if len(e.Expenses) == 0 {
+	if !hasLiveExpenses {
 		text.WriteString(r.m.noExpenses)
 	} else {
 		switch net := paid - share; {
@@ -65,7 +70,7 @@ func (r request) eventView(e *domain.Event, prefix string) error {
 	}
 	if e.Owner == r.u.UserID {
 		rows[2] = append(rows[2], eventControl("⚙ "+r.m.settings, "manage", id))
-		if len(e.Expenses) == 0 && active == 1 {
+		if !hasLiveExpenses && active == 1 {
 			fmt.Fprintf(&text, "\n\n%s", r.m.inviteHint)
 			rows = append(rows, eventButton("🔗 "+r.m.invite, "invite", id))
 		}

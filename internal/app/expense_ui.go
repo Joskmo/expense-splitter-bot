@@ -69,6 +69,7 @@ func (r request) historyPage(e *domain.Event, page int) error {
 
 	var text strings.Builder
 	code := e.CurrencyCode()
+	labels := r.historyLabels()
 	fmt.Fprintf(&text, "%s (%s)\n", r.m.history, code)
 	if count == 0 {
 		text.WriteString(r.m.noExpenses)
@@ -80,9 +81,17 @@ func (r request) historyPage(e *domain.Event, page int) error {
 	}
 	end := count - page*historyPageSize
 	start := max(0, end-historyPageSize)
+	d := &dialogue{eventID: e.ID, currency: code, revision: &revision{from: page}}
+	rows := make([][]telegram.Button, 0, end-start+2)
 	for i := end - 1; i >= start; i-- {
 		x := e.Expenses[i]
-		fmt.Fprintf(&text, "%s — %s: %s\n", memberName(e, x.Payer), money(x.Amount, code), line(x.Comment))
+		status := ""
+		if x.Deleted {
+			status = " · " + labels.deleted
+		}
+		fmt.Fprintf(&text, "#%d%s — %s — %s: %s\n", i+1, status, memberName(e, x.Payer), money(x.Amount, code), line(x.Comment))
+		label := fmt.Sprintf("#%d · %s%s", i+1, domain.FormatMoney(x.Amount, code), status)
+		rows = append(rows, d.button(label, revOpen, i))
 	}
 
 	var nav []telegram.Button
@@ -92,7 +101,7 @@ func (r request) historyPage(e *domain.Event, page int) error {
 	if page < lastPage {
 		nav = append(nav, telegram.Button{Text: r.m.next, Data: fmt.Sprintf("history:%s:%d", e.ID, page+1)})
 	}
-	return r.show(nil, text.String(), nav, r.backButton(e.ID))
+	return r.show(d, text.String(), append(rows, nav, r.backButton(e.ID))...)
 }
 
 func (r request) balance(e *domain.Event) error {
