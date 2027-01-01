@@ -102,45 +102,9 @@ func (e *Event) RecordDraft(actor int64, key string, d ExpenseDraft, now time.Ti
 }
 
 func (e *Event) Balances() map[int]int64 {
-	balances := make(map[int]int64)
-	for _, expense := range e.Expenses {
-		if expense.Deleted {
-			continue
-		}
-		balances[expense.Payer] += expense.Amount
-		for id, share := range expense.Shares {
-			balances[id] -= share
-		}
-	}
-	return balances
+	return e.Summary().balances()
 }
 
 func (e *Event) Transfers() []Transfer {
-	balances := e.Balances()
-	var debtors, creditors []int
-	for id, balance := range balances {
-		if balance < 0 {
-			debtors = append(debtors, id)
-		} else if balance > 0 {
-			creditors = append(creditors, id)
-		}
-	}
-	slices.Sort(debtors)
-	slices.Sort(creditors)
-
-	var transfers []Transfer
-	for d, c := 0, 0; d < len(debtors) && c < len(creditors); {
-		from, to := debtors[d], creditors[c]
-		amount := min(-balances[from], balances[to])
-		transfers = append(transfers, Transfer{From: from, To: to, Amount: amount})
-		balances[from] += amount
-		balances[to] -= amount
-		if balances[from] == 0 {
-			d++
-		}
-		if balances[to] == 0 {
-			c++
-		}
-	}
-	return transfers
+	return e.Summary().Transfers()
 }

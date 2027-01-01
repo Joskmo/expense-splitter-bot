@@ -9,16 +9,16 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Joskmo/expense-splitter-bot/internal/app"
-	"github.com/Joskmo/expense-splitter-bot/internal/mini"
-	"github.com/Joskmo/expense-splitter-bot/internal/telegram"
+	botapp "github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/bot"
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/client"
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/miniapp/http"
 )
 
 const miniListenAddr = ":8080"
 
 var errMiniURL = errors.New("MINI_APP_URL must be a valid HTTPS origin")
 
-func serveMini(ctx context.Context, listener net.Listener, token string, tg *telegram.Client, bot *app.Bot) error {
+func serveMini(ctx context.Context, listener net.Listener, token string, tg *telegram.Client, bot *botapp.Bot) error {
 	const (
 		readTimeout = 15 * time.Second
 		scanWindow  = 200 * time.Second

@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Joskmo/expense-splitter-bot/internal/app"
-	"github.com/Joskmo/expense-splitter-bot/internal/fiscal"
-	"github.com/Joskmo/expense-splitter-bot/internal/receipt"
-	"github.com/Joskmo/expense-splitter-bot/internal/vision"
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/recognition"
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/recognition/fiscal"
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/recognition/vision"
+	"github.com/Joskmo/expense-splitter-bot/internal/application"
 )
 
 func configuredModel() string {
@@ -20,7 +20,7 @@ func configuredModel() string {
 	return model
 }
 
-func newReceiptScanner() app.Scanner {
+func newReceiptScanner() application.Scanner {
 	fallback := vision.New(strings.TrimSpace(os.Getenv("CHATGPT_API_KEY")), configuredModel(),
 		"https://api.openai.com/v1/chat/completions", &http.Client{Timeout: 55 * time.Second})
 	var lookup receipt.Lookup

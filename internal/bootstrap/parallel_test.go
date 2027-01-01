@@ -9,7 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/Joskmo/expense-splitter-bot/internal/telegram"
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/client"
 )
 
 type parallelPollSourceFunc func(context.Context, int64) ([]telegram.Update, error)

@@ -8,11 +8,15 @@ import (
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 )
 
-type Repository interface {
+type EventStore interface {
 	Create(context.Context, *domain.Event) error
 	Get(context.Context, string) (*domain.Event, error)
 	List(context.Context, int64) ([]domain.Event, error)
 	Update(context.Context, string, func(*domain.Event) error) error
+}
+
+type Repository interface {
+	EventStore
 	Language(context.Context, int64) (string, error)
 	SetLanguage(context.Context, int64, string) error
 	ClaimEvent(ctx context.Context, token string, uid int64, name string, now time.Time, adminID int64) (*domain.Event, error)
@@ -32,12 +36,5 @@ var (
 	ErrUnavailable = errors.New("receipt scanner is unavailable")
 	ErrUnreadable  = errors.New("receipt is unreadable")
 	ErrDenied      = errors.New("event access denied")
+	ErrInvalid     = errors.New("invalid event input")
 )
-
-// ChatDraft is the receipt data passed from a chat preview to the Mini App.
-type ChatDraft struct {
-	Currency string
-	Snapshot string
-	UpdateID int64
-	Lines    []domain.ReceiptLine
-}

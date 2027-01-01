@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Joskmo/expense-splitter-bot/internal/telegram"
+	"github.com/Joskmo/expense-splitter-bot/internal/adapters/telegram/client"
 )
 
 type contractPollSource func(context.Context, int64) ([]telegram.Update, error)

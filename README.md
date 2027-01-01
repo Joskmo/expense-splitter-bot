@@ -39,7 +39,7 @@ MINI_APP_HOST=split.example.com docker compose -f compose.yaml -f compose.traefi
 curl -fsS https://split.example.com/healthz
 ```
 
-Для следующих запусков сохраните `MINI_APP_HOST` в `.env` и используйте оба Compose-файла. При другом reverse proxy укажите `MINI_APP_URL=https://split.example.com` без завершающего слеша и направьте HTTPS на `bot:8080`. Публиковать порт на хосте не нужно. Go отдаёт сборку `web` (React/TypeScript) и проверяет подпись Telegram `initData` в `internal/mini`. Прямая ссылка не даёт доступа к данным. Через час откройте приложение заново из чата. Не записывайте заголовок `Authorization` и тела запросов в логи.
+Для следующих запусков сохраните `MINI_APP_HOST` в `.env` и используйте оба Compose-файла. При другом reverse proxy укажите `MINI_APP_URL=https://split.example.com` без завершающего слеша и направьте HTTPS на `bot:8080`. Публиковать порт на хосте не нужно. Go отдаёт сборку `web` (React/TypeScript) и проверяет подпись Telegram `initData` в `internal/adapters/telegram/miniapp/http`. Прямая ссылка не даёт доступа к данным. Через час откройте приложение заново из чата. Не записывайте заголовок `Authorization` и тела запросов в логи.
 
 ## Доступ к боту
 
@@ -129,7 +129,7 @@ curl -fsS https://split.example.com/healthz
 
 [Архитектура бэкенда](internal/README.md) · [Архитектура и разработка Mini App](web/README.md).
 
-`cmd/bot` передаёт запуск в `internal/bootstrap`. `internal/app` связывает сценарии чата (`internal/chat`) и Mini App (`internal/miniapp`); `internal/mini` отвечает за HTTP и аутентификацию. Общие операции и интерфейсы зависимостей находятся в `internal/application`, а правила расчётов — в `internal/domain`.
+`cmd/bot` передаёт запуск в `internal/bootstrap`. `internal/adapters/telegram/bot` связывает чат и Mini App; HTTP Mini App находится в `internal/adapters/telegram/miniapp/http`. Правила расчётов живут в `internal/domain`, общие операции — в `internal/application`. Его `Ledger` даёт будущим клиентам доступ к событиям и расходам для проверенных внутренних аккаунтов. Отдельного входа и публичного API для таких клиентов пока нет.
 
 ```sh
 docker compose run --rm -T test
@@ -138,6 +138,6 @@ docker compose run --rm -T test gofmt -l cmd internal
 docker compose -f compose.web.yaml run --rm -T ui sh -ec 'npm ci && npm test && npm run build'
 ```
 
-Тесты используют временные базы и локальные HTTP-серверы. Сервис `test` не получает ключи бота и не монтирует рабочий том SQLite.
+Интеграционные тесты и проверки импортов находятся в `internal/tests/{ledger,telegram,architecture}`. Тесты используют временные базы и локальные HTTP-серверы. Сервис `test` не получает ключи бота и не монтирует рабочий том SQLite.
 
 [Правила веток и коммитов](CONTRIBUTING.md) · [История изменений](CHANGELOG.md)
