@@ -58,6 +58,14 @@ CREATE INDEX guest_events_event ON guest_events(event_id);
 PRAGMA user_version = 3;
 `
 
+const schemaV4 = `
+CREATE TABLE active_keyboards (
+    chat_id INTEGER PRIMARY KEY CHECK (chat_id > 0),
+    message_id INTEGER NOT NULL CHECK (message_id > 0)
+);
+PRAGMA user_version = 4;
+`
+
 func (s *Store) migrate(ctx context.Context) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		var version int
@@ -76,9 +84,14 @@ func (s *Store) migrate(ctx context.Context) error {
 			}
 			fallthrough
 		case 2:
-			_, err := tx.ExecContext(ctx, schemaV3)
-			return err
+			if _, err := tx.ExecContext(ctx, schemaV3); err != nil {
+				return err
+			}
+			fallthrough
 		case 3:
+			_, err := tx.ExecContext(ctx, schemaV4)
+			return err
+		case 4:
 			return nil
 		default:
 			return fmt.Errorf("unsupported schema version %d", version)
