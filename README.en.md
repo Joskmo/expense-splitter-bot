@@ -24,7 +24,7 @@ Chat remains fully usable. Tap **Events in app** in `/menu` or **Event overview*
 2. Search for a product, keep e.g. five of six bottles and select just the people sharing that row. All untargeted rows split as one total across everyone. Sponsored shares go to the original sponsor. Edits use the original group; legacy receipts without a seat snapshot do not offer targeting.
 3. Review the total and visible items before saving. Only the payer sees excluded rows. The administrator can review requests, approve organizers, block users and restore access in the app. Use `/admin` in chat to issue or revoke bot invitations.
 
-Scan a QR with Telegram’s camera where supported or paste the code. Neither option uses OCR. JPEG/PNG uploads are limited to 10 MiB and 16 megapixels. The app allows 5 photos per 10 minutes and 15 QR codes per minute per account, with at most two concurrent Mini App scans. These in-memory limits do not enforce a monthly spending cap.
+Scan a QR with Telegram’s camera where supported or paste the code. Neither option uses OCR. Choose a JPEG or PNG of up to 20 MiB. When you tap **Send photo**, the app prepares a JPEG copy on your device if needed to fit the 10 MiB and 16 megapixel upload limits. The original does not change. If processing is unavailable, send the file in chat instead. The app allows 5 photos per 10 minutes and 15 QR codes per minute per account, with at most two concurrent Mini App scans. These in-memory limits do not enforce a monthly spending cap.
 
 ### Server setup
 
@@ -39,15 +39,19 @@ Persist `MINI_APP_HOST` in `.env` and use both Compose files for subsequent depl
 
 ## Private access
 
-Set `TG_ADMIN_ID` in `.env` to the sole administrator’s numeric Telegram user ID. The bot refuses to start without a valid ID. Back up the data volume before upgrading. The SQLite schema v3 migration preserves events, expenses and existing grants. Legacy membership alone does not grant access.
+Set `TG_ADMIN_ID` in `.env` to the sole administrator’s numeric Telegram user ID. The bot refuses to start without a valid ID. Back up the data volume before upgrading. The SQLite schema v4 migration preserves events, expenses and existing grants. For navigation across restarts, the bot stores the last keyboard message ID per chat, not the message text. Legacy membership alone does not grant access.
 
 Open `/admin` in a private chat or use the administrator button in `/menu`:
 
 - **Personal link** binds the invitation to a Telegram ID. Prefer this if a link might be forwarded. A friend can send `/start` to see their own ID.
 - **Invite** issues a one-use organizer link. An existing guest can also use it. Share privately. Both admin links expire after seven days and can be revoked while pending. Only a hash is stored.
-- **Add by ID** grants access directly after confirmation. Use **Users** to block or restore access. A new invitation cannot override a block. Blocking does not remove someone from events or change their debts.
+- **Add by ID or forward** grants access directly after confirmation. Use **Users** to block or restore access. A new invitation cannot override a block. Blocking does not remove someone from events or change their debts.
 
 **An event link grants guest access to that event only.** Press Start to record expenses, submit receipts and see participants, history and balances. Another event requires another invitation. Guests cannot create events or invite friends. Removing a guest from their final event releases the slot. Organizers retain their existing rights when joining an event. No link overrides a block.
+
+**Without typing an ID.** In your private chat with the bot, open `/admin` → **Add by ID or forward** or **Personal link**. Forward one message the person wrote in a private or group chat, or use the Telegram user chooser. Check the original author and ID before confirming. The first action grants organizer access directly; the second gives you a personal invite to send to that person.
+
+Hidden senders, anonymous group admins and posts on behalf of a channel do not expose a personal ID. Use the chooser or enter the ID instead. Copied text has no author metadata. The bot ignores messages delivered to groups. For guests of one event, use the invitation from the event’s participant list rather than `/admin`.
 
 **Becoming an organizer.** A guest can request hosting rights from `/menu`. The administrator opens `/admin` → **Users**, selects the person, taps **Approve** and confirms. The guest can then create events and invite friends from `/menu`. A personal admin invitation also upgrades a guest. Hosting does not grant admin privileges.
 
@@ -56,6 +60,8 @@ The `/admin` panel shows occupancy across **50 active Telegram accounts**, inclu
 The user limit does not cap recognition costs. Successful itemized QR lookup skips OpenAI. Image recognition can incur paid retries. When the API reports an exhausted budget, the bot stops retrying and offers manual entry.
 
 ## Getting around
+
+Use the most recent message with buttons. The bot edits the current card in place or removes buttons from the previous card after sending a new one. Message text, invitations and history remain. If Telegram refuses to edit an older message, open `/menu`. Bots cannot fetch past chat history to remove all pre-upgrade keyboards at once.
 
 `/menu` shows up to three recent events. `/events` lists all of them. Tap one to see group spending, what you paid, your share and what you owe or should get back. Your own transfers appear first. History starts with the latest expenses. Most taps update the same message; invitation links stay in the chat. Open Participants and select a name for member actions. Event settings control currency and invite expiry, while `/settings` changes your personal language.
 
