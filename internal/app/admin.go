@@ -28,18 +28,23 @@ const (
 	adminRevoke
 	adminAskApprove
 	adminApprove
+	adminChoose
 )
 
 type adminAction struct {
-	kind adminKind
-	id   int64
-	page int
+	kind       adminKind
+	id         int64
+	page       int
+	identified bool
 }
 
 type adminDialog struct {
-	input   adminKind
-	nonce   string
-	actions map[string]adminAction
+	input            adminKind
+	nonce            string
+	actions          map[string]adminAction
+	choose           []telegram.Button
+	pickerRequestID  int32
+	confirmingTarget bool
 }
 
 // A callback is only valid on the administrator's current keyboard.
@@ -50,7 +55,20 @@ func (d *adminDialog) control(label string, a adminAction) telegram.Button {
 	}
 	data := "admin:" + d.nonce + ":" + strconv.Itoa(len(d.actions))
 	d.actions[data] = a
-	return telegram.Button{Text: label, Data: data}
+	b := telegram.Button{Text: label, Data: data}
+	switch a.kind {
+	case adminGrant, adminApprove, adminRestore:
+		b.Style = "success"
+	case adminInvite:
+		if a.id > 0 {
+			b.Style = "success"
+		}
+	case adminRevoke, adminBlock:
+		b.Style = "danger"
+	case adminChoose:
+		b.Style = "primary"
+	}
+	return b
 }
 
 func (d *adminDialog) row(label string, a adminAction) []telegram.Button {
@@ -60,6 +78,25 @@ func (d *adminDialog) row(label string, a adminAction) []telegram.Button {
 func (r request) adminRoute() (bool, error) {
 	d := r.steps[r.u.UserID]
 	switch {
+	case r.u.Forward != nil || r.u.Shared != nil:
+		if r.u.CallbackID != "" || r.u.Data != "" {
+			return true, nil
+		}
+		if r.u.Forward == nil {
+			if r.isAdmin() && d != nil && d.admin != nil {
+				return true, r.adminSharedTarget(d.admin)
+			}
+			return true, nil
+		}
+		if r.isAdmin() && d != nil && d.admin != nil {
+			if d.admin.input != 0 {
+				return true, r.adminForwardTarget(d.admin)
+			}
+			if d.admin.confirmingTarget {
+				return true, r.say(r.adminMessages().targetPending)
+			}
+		}
+		return false, nil
 	case r.u.CallbackID != "":
 		if r.u.Data != "admin" && !strings.HasPrefix(r.u.Data, "admin:") {
 			return false, nil
@@ -78,7 +115,7 @@ func (r request) adminRoute() (bool, error) {
 		if !ok {
 			return true, r.stale()
 		}
-		return true, r.adminDispatch(a)
+		return true, r.adminDispatch(d.admin, a)
 	case r.u.Data != "" || r.u.PhotoID != "" || r.u.Text == "":
 		return false, nil
 	}
@@ -104,13 +141,15 @@ func (r request) adminRoute() (bool, error) {
 		r.clear()
 		return true, r.denied()
 	}
-	return true, r.adminTarget(d.admin.input, r.u.Text)
+	return true, r.adminTargetByID(d.admin, r.u.Text)
 }
 
-func (r request) adminDispatch(a adminAction) error {
+func (r request) adminDispatch(d *adminDialog, a adminAction) error {
 	switch a.kind {
 	case adminAskGrant, adminAskPersonal:
-		return r.adminAskTarget(a.kind, "")
+		return r.adminAskTarget(a.kind)
+	case adminChoose:
+		return r.adminPickTarget(d)
 	case adminUsers:
 		return r.adminUserList(a.page)
 	case adminUser, adminAskBlock, adminAskRestore, adminAskApprove:
@@ -124,7 +163,7 @@ func (r request) adminDispatch(a adminAction) error {
 		r.clear()
 		switch a.kind {
 		case adminInvite:
-			return r.adminIssueInvite(a.id)
+			return r.adminIssueTargetInvite(a)
 		case adminRevoke:
 			return r.adminRevokeInvite(a.id)
 		case adminApprove:
@@ -162,31 +201,7 @@ func (r request) adminPanel() error {
 		d.row(m.add, adminAction{kind: adminAskGrant}), r.homeButton())
 }
 
-func (r request) adminBack() []telegram.Button { return button(r.m.back, "admin") }
-
-func (r request) adminAskTarget(kind adminKind, notice string) error {
-	m := r.adminMessages()
-	prompt := m.askGrant
-	if kind == adminAskPersonal {
-		prompt = m.askPersonal
-	}
-	return r.show(&dialogue{admin: &adminDialog{input: kind}}, notice+prompt, r.adminBack())
-}
-
-func (r request) adminTarget(kind adminKind, text string) error {
-	m := r.adminMessages()
-	id, err := strconv.ParseInt(text, 10, 64)
-	if err != nil || id <= 0 || id >= 1<<52 || strconv.FormatInt(id, 10) != text {
-		return r.adminAskTarget(kind, m.badID+"\n\n")
-	}
-	if id == r.adminID {
-		return r.adminAskTarget(kind, m.adminFixed+"\n\n")
-	}
-	if kind == adminAskPersonal {
-		return r.adminConfirm(fmt.Sprintf(m.confirmPersonal, id), adminAction{kind: adminInvite, id: id})
-	}
-	return r.adminConfirm(fmt.Sprintf(m.confirmGrant, id), adminAction{kind: adminGrant, id: id})
-}
+func (r request) adminBack() []telegram.Button { return button(r.adminMessages().back, "admin") }
 
 func (r request) adminConfirm(text string, a adminAction) error {
 	d := &adminDialog{}

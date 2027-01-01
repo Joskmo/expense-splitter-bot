@@ -3,8 +3,12 @@ package app
 import "github.com/Joskmo/expense-splitter-bot/internal/access"
 
 type adminMessages struct {
-	panel, invite, personal, users, links, add                    string
+	panel, invite, personal, users, links, add, back              string
 	askGrant, askPersonal, badID, adminFixed, confirm             string
+	targetInput, choose, chooseHint, pickerPrompt                 string
+	pickerFailed, pickerClosed, targetPending                     string
+	targetHidden, targetOrigin, targetBot, targetInvalid          string
+	targetBlocked, targetOrganizer                                string
 	confirmGrant, confirmPersonal, confirmBlock, confirmRestore   string
 	noUsers, organizer, guest, requested, blocked, block, restore string
 	full, noAccess, approve, confirmApprove, approved             string
@@ -40,9 +44,23 @@ var adminEN = adminMessages{
 	personal:         "Personal link",
 	users:            "Users",
 	links:            "Links",
-	add:              "Add by ID",
-	askGrant:         "Send the Telegram ID to grant access to.",
-	askPersonal:      "Send the Telegram ID that may use this link.",
+	add:              "Add by ID or forward",
+	back:             "Back to admin",
+	askGrant:         "Who should get access?",
+	askPersonal:      "Who should be able to use this link?",
+	targetInput:      "Forward their message from a private chat or group, or enter their numeric Telegram ID.",
+	choose:           "Choose in Telegram",
+	chooseHint:       "Tap “Choose in Telegram” to select an account.",
+	pickerPrompt:     "Use the keyboard below to choose a user, or forward their message or send their Telegram ID.",
+	pickerFailed:     "Couldn't open the Telegram picker. Try again, forward a message, or enter the ID.",
+	pickerClosed:     "Telegram picker closed.",
+	targetPending:    "A user is already selected. Use Confirm above, or /cancel to start over.",
+	targetHidden:     "Telegram has hidden the sender’s identity.",
+	targetOrigin:     "This forward does not identify a user. Channel posts and messages sent as a chat can’t be used.",
+	targetBot:        "Bots can’t be selected.",
+	targetInvalid:    "This input did not identify a valid Telegram user.",
+	targetBlocked:    "This account is blocked. Restore its access under Users first.",
+	targetOrganizer:  "This account already has organizer access.",
 	badID:            "Enter a valid Telegram ID in decimal digits, without leading zeros.",
 	adminFixed:       "The administrator already has access and cannot be managed here.",
 	confirm:          "Confirm",
@@ -81,9 +99,23 @@ var adminRU = adminMessages{
 	personal:         "Персональная ссылка",
 	users:            "Пользователи",
 	links:            "Ссылки",
-	add:              "Добавить по ID",
-	askGrant:         "Отправьте Telegram ID пользователя, которому нужно выдать доступ.",
-	askPersonal:      "Отправьте Telegram ID того, кто сможет открыть ссылку.",
+	add:              "Добавить пользователя",
+	back:             "К управлению доступом",
+	askGrant:         "Кому выдать доступ?",
+	askPersonal:      "Кто сможет воспользоваться ссылкой?",
+	targetInput:      "Перешлите сообщение пользователя из личного чата или группы либо введите его числовой Telegram ID.",
+	choose:           "Выбрать в Telegram",
+	chooseHint:       "Нажмите «Выбрать в Telegram», чтобы выбрать пользователя.",
+	pickerPrompt:     "Выберите пользователя кнопкой внизу, перешлите его сообщение или введите его Telegram ID.",
+	pickerFailed:     "Не удалось открыть список Telegram. Попробуйте ещё раз, перешлите сообщение или введите ID.",
+	pickerClosed:     "Выбор в Telegram закрыт.",
+	targetPending:    "Пользователь уже выбран. Подтвердите выбор кнопкой выше или начните заново через /cancel.",
+	targetHidden:     "Telegram скрыл данные отправителя.",
+	targetOrigin:     "Не удалось определить отправителя. Сообщения от имени канала или чата не подходят.",
+	targetBot:        "Ботов выбрать нельзя.",
+	targetInvalid:    "Не удалось определить пользователя Telegram.",
+	targetBlocked:    "Этот пользователь заблокирован. Сначала восстановите доступ в разделе «Пользователи».",
+	targetOrganizer:  "У этого пользователя уже есть доступ организатора.",
 	badID:            "Введите корректный Telegram ID цифрами, без ведущих нулей.",
 	adminFixed:       "У администратора уже есть доступ. Его нельзя изменить здесь.",
 	confirm:          "Подтвердить",

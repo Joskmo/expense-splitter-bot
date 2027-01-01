@@ -107,8 +107,18 @@ func (r request) adminSetUser(a adminAction) error {
 		if a.kind == adminRestore && (!found || !user.Blocked) {
 			return r.stale()
 		}
-		if a.kind == adminGrant && found && user.Guest {
-			return r.adminGuestGrantHint(user)
+		if a.kind == adminGrant && found {
+			if a.identified {
+				if notice := r.adminKnownTargetNotice(user, true); notice != "" {
+					return r.show(nil, notice, r.adminBack())
+				}
+			}
+			if user.Guest {
+				return r.adminGuestGrantHint(user)
+			}
+			if user.Blocked {
+				return r.show(nil, m.targetBlocked, r.adminBack())
+			}
 		}
 	}
 	blocked := a.kind == adminBlock
@@ -136,14 +146,18 @@ func (r request) adminSetUser(a adminAction) error {
 }
 
 func (r request) adminGuestGrantHint(user access.User) error {
+	return r.show(nil, r.adminGuestGrantText(user), r.adminBack())
+}
+
+func (r request) adminGuestGrantText(user access.User) string {
 	m := r.adminMessages()
-	text := m.guestLink
 	if user.Blocked {
-		text = m.blockedGuestLink
-	} else if pendingHostRequest(user) {
-		text = m.pendingGuestLink
+		return m.blockedGuestLink
 	}
-	return r.show(nil, text, r.adminBack())
+	if pendingHostRequest(user) {
+		return m.pendingGuestLink
+	}
+	return m.guestLink
 }
 
 func (r request) adminPromoteGuest(id int64) error {
