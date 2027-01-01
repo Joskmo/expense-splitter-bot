@@ -1,4 +1,4 @@
-package main
+package bootstrap
 
 import (
 	"context"
@@ -54,9 +54,10 @@ func TestPollContractDispatchAndOffset(t *testing.T) {
 		if len(offsets) == 1 {
 			return []telegram.Update{
 				{ID: 54, UserID: 0}, // No user, but its ID must still advance the offset.
-				{ID: 51, UserID: 200, Text: "second"},
+				// Dispatch is sequential per user, not across users.
+				{ID: 51, UserID: 100, Text: "second"},
 				{ID: 49, UserID: 100, Text: "first"},
-				{ID: 52, UserID: 300, Text: "third"},
+				{ID: 52, UserID: 100, Text: "third"},
 			}, nil
 		}
 		close(nextRequest)
@@ -176,7 +177,7 @@ func TestRunContractRequiresTelegramToken(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if err := run(ctx); err == nil {
+	if err := Run(ctx); err == nil {
 		t.Fatal("run accepted a missing TG_BOT_API_KEY")
 	}
 }

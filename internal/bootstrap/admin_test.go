@@ -1,4 +1,4 @@
-package main
+package bootstrap
 
 import (
 	"context"
@@ -85,7 +85,7 @@ func TestRunRejectsInvalidAdminIDBeforeStartup(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
 
-			err := run(ctx)
+			err := Run(ctx)
 			assertAdminIDError(t, err)
 			if tc.value != "" && strings.Contains(err.Error(), tc.value) {
 				t.Errorf("run() disclosed the invalid value: %v", err)
