@@ -1,5 +1,7 @@
 # Как вносить изменения
 
+Для правок фронтенда см. [архитектуру и правила разработки Mini App](web/README.md).
+
 ## Ветки и pull requests
 
 Это соглашение проекта, а не стандарт GitHub. Оно использует идею отдельных веток из [Git Flow](https://nvie.com/posts/a-successful-git-branching-model/) и [pull requests](https://docs.github.com/en/pull-requests), но **не** разрешает обычный релизный merge в `main`.

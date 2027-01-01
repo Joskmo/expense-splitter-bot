@@ -1,16 +1,18 @@
 import { ArrowLeft, ArrowLeftRight, ChartPie, List, Pencil, ReceiptText, RefreshCw, Settings, Users, Wallet } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { t } from './kit';
-import type { Draft } from './types';
-import { EventExpenseDetail, EventHistory } from './EventHistory';
-import type { ExpenseFilter } from './EventHistory';
+import { t } from '@/shared/lib/i18n';
+import type { Draft } from '@/shared/api/contracts';
+import { EventExpenseDetail, EventHistory } from '@/features/expenses/EventHistory';
+import type { ExpenseFilter } from '@/features/expenses/EventHistory';
 import { EventAnalytics, EventTransfers } from './EventInsights';
-import { EventAddMember, EventInvite, EventSettings } from './EventManage';
-import { EventManual } from './EventManual';
-import { EventPeople } from './EventPeople';
-import { EventScan } from './EventScan';
-import { EventSubhead, EventWriteLock, balanceLabel, eventMoney } from './eventShared';
-import type { EventContext } from './eventShared';
+import { EventAddMember, EventInvite, EventSettings } from '@/features/participants/EventManage';
+import { EventManual } from '@/features/expenses/EventManual';
+import { EventPeople } from '@/features/participants/EventPeople';
+import { EventScan } from '@/features/receipts/scan/EventScan';
+import { EventSubhead } from '@/entities/event/EventControls';
+import { EventWriteLock } from '@/entities/event/useEventRequest';
+import { balanceLabel, eventMoney } from '@/entities/event/format';
+import type { EventContext } from '@/entities/event/useEventRequest';
 import './event.css';
 
 type EventViewProps = EventContext & {

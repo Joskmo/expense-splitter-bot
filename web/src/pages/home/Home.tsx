@@ -1,10 +1,12 @@
 import { ArrowLeft, ChevronRight, Plus, Shield, Users, WalletCards } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Admin } from './Admin';
-import { errorText } from './api';
-import { money, t, uid } from './kit';
-import type { Lang, Summary } from './types';
+import { Admin } from '@/features/admin/Admin';
+import { errorText } from '@/shared/api/errors';
+import { money } from '@/shared/lib/money';
+import { t } from '@/shared/lib/i18n';
+import { uid } from '@/shared/lib/requestId';
+import type { Lang, Summary } from '@/shared/api/contracts';
 
 type HomeProps = { lang: Lang } & (
   | { mode: 'list'; events: Summary[]; canCreate: boolean; admin?: boolean; onOpen: (id: string) => void; onNew: () => void }

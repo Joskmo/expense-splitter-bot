@@ -1,11 +1,13 @@
 import { Camera, ChevronDown, ImagePlus, Keyboard, Pencil } from 'lucide-react';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
-import { call, tg } from './api';
-import { t } from './kit';
+import { call } from '@/shared/api/client';
+import { tg } from '@/shared/telegram/webApp';
+import { t } from '@/shared/lib/i18n';
 import { acceptsPhoto, imagePayload, PhotoError } from './photo';
-import type { Draft, Lang } from './types';
-import { EventFeedback, EventProgress, EventSubhead, useEventRequest } from './eventShared';
-import type { EventContext } from './eventShared';
+import type { Draft, Lang } from '@/shared/api/contracts';
+import { EventFeedback, EventProgress, EventSubhead } from '@/entities/event/EventControls';
+import { useEventRequest } from '@/entities/event/useEventRequest';
+import type { EventContext } from '@/entities/event/useEventRequest';
 import './scan.css';
 
 type ScanProps = EventContext & { onBack: () => void; onManual: () => void; onEdit: (draft: Draft) => void };

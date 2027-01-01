@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { parseAmount, portion, t } from './kit';
-import type { Line } from './types';
+import { parseAmount, portion } from './money';
+import { t } from './i18n';
+import type { Line } from '@/shared/api/contracts';
 
 function receiptLine(amount: number, qty: number, kept: number): Line {
   return { name: 'Test', amount, quantity: qty, kept, targets: [] };

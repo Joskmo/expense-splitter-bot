@@ -1,8 +1,9 @@
 import { ArrowLeft, RefreshCw } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { call, errorText } from './api';
-import { t } from './kit';
-import type { AdminAccount, Lang } from './types';
+import { call } from '@/shared/api/client';
+import { errorText } from '@/shared/api/errors';
+import { t } from '@/shared/lib/i18n';
+import type { AdminAccount, Lang } from '@/shared/api/contracts';
 import './admin.css';
 
 type Mutation = 'adminApprove' | 'adminBlock' | 'adminRestore';

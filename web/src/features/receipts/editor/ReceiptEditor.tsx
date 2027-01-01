@@ -1,10 +1,16 @@
 import { ArrowDown, ArrowLeft, ArrowRight, Check, ChevronRight, EyeOff, Minus, Pencil, Plus, Search, Users, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import type { FormEvent, MouseEvent, ReactNode } from 'react';
-import { call, errorText } from './api';
-import { money, parseAmount, portion, t, uid } from './kit';
-import { reviewTotals } from './receiptReview';
-import type { Draft, EventData, Lang, Line, Output } from './types';
+import { call } from '@/shared/api/client';
+import type { Draft, EventData, Lang, Line, Output } from '@/shared/api/contracts';
+import { errorText } from '@/shared/api/errors';
+import { t } from '@/shared/lib/i18n';
+import { money } from '@/shared/lib/money';
+import { uid } from '@/shared/lib/requestId';
+import { includedAmount, ordered, summarizeLines, totalOf } from '../model/lines';
+import { reviewTotals } from '../model/receiptReview';
+import { ItemSheet } from './ItemSheet';
+import { Sheet } from './Sheet';
+import { useReceiptViewport } from './useReceiptViewport';
 import './receipt.css';
 
 type Props = {
@@ -15,222 +21,8 @@ type Props = {
   onSaved: (output: Output) => void;
 };
 
-type Translate = (ru: string, en: string) => string;
 type Filter = 'all' | 'included' | 'private';
 type SheetState = { kind: 'row'; index: number } | { kind: 'review' | 'restore' | 'discard' };
-
-// Limits for full rows (including private ones) match domain.ExpenseDraft.
-const amountLimit = 1_000_000_000_000n;
-const quantityLimit = 1_000_000;
-
-function ordered(ids: number[]): number[] {
-  return [...new Set(ids)].sort((a, b) => a - b);
-}
-
-function sameTargets(a: number[], b: number[]): boolean {
-  return a.length === b.length && a.every((id, i) => id === b[i]);
-}
-
-function hasValidNumbers(line: Line): boolean {
-  return Number.isSafeInteger(line.amount) && line.amount > 0 &&
-    Number.isInteger(line.quantity) && line.quantity > 0 && line.quantity <= quantityLimit &&
-    Number.isInteger(line.kept) && line.kept >= 0 && line.kept <= line.quantity;
-}
-
-function includedAmount(line: Line): number {
-  return line.kept > 0 && hasValidNumbers(line) ? portion(line) : 0;
-}
-
-function totalOf(lines: Line[]): bigint {
-  return lines.reduce((sum, line) => sum + BigInt(includedAmount(line)), 0n);
-}
-
-function asInput(amount: number, scale: number): string {
-  if (!Number.isSafeInteger(amount) || amount < 0) return '';
-  const digits = String(amount).padStart(scale + 1, '0');
-  return scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits;
-}
-
-function hitsBackdrop(event: MouseEvent<HTMLDialogElement>): boolean {
-  if (event.target !== event.currentTarget) return false;
-  const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
-  return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
-}
-
-function Sheet({ title, label, close, children, footer, head, notice, busy }: {
-  title: string;
-  label: string;
-  close: () => void;
-  children: ReactNode;
-  footer: ReactNode;
-  head?: string;
-  notice?: ReactNode;
-  busy?: boolean;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const backdropDown = useRef(false);
-  const titleId = useId();
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    const opener = document.activeElement;
-    const scroll = dialog.closest('.receipt-editor')?.querySelector<HTMLElement>('.receipt-scroll');
-    dialog.showModal();
-    return () => {
-      dialog.close();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
-      else if (scroll?.isConnected) scroll.focus({ preventScroll: true });
-    };
-  }, []);
-
-  return (
-    <dialog
-      ref={ref}
-      className="receipt-sheet"
-      aria-labelledby={titleId}
-      onCancel={(event) => { event.preventDefault(); close(); }}
-      onPointerDown={(event) => { backdropDown.current = hitsBackdrop(event); }}
-      onPointerCancel={() => { backdropDown.current = false; }}
-      onClick={(event) => {
-        if (backdropDown.current && hitsBackdrop(event)) close();
-        backdropDown.current = false;
-      }}
-    >
-      <div className="receipt-sheet-layout">
-        <header className="receipt-sheet-head">
-          <div>
-            {head && <p className="receipt-kicker">{head}</p>}
-            <h2 id={titleId}>{title}</h2>
-          </div>
-          <button type="button" className="receipt-icon" aria-label={label} disabled={busy} onClick={close}><X size={21} aria-hidden="true" /></button>
-        </header>
-        <div className="receipt-sheet-body" tabIndex={0}>{children}</div>
-        <footer className="receipt-sheet-foot">
-          {notice}
-          <div className="receipt-sheet-actions">{footer}</div>
-        </footer>
-      </div>
-    </dialog>
-  );
-}
-
-function ItemSheet({ index, line, seats, event, tr, close, apply }: {
-  index: number;
-  line: Line;
-  seats: number[];
-  event: EventData;
-  tr: Translate;
-  close: () => void;
-  apply: (next: Line) => void;
-}) {
-  const [name, setName] = useState(line.name);
-  const [amount, setAmount] = useState(asInput(line.amount, event.scale));
-  const [quantity, setQuantity] = useState(String(line.quantity));
-  const [everyone, setEveryone] = useState(line.targets.length === 0);
-  const [targets, setTargets] = useState(() => line.targets.filter((id) => seats.includes(id)));
-  const [attempted, setAttempted] = useState(false);
-  const id = useId();
-  const nameValue = name.trim();
-  const amountValue = parseAmount(amount, event.scale);
-  const quantityValue = /^[0-9]+$/.test(quantity.trim()) ? Number(quantity) : 0;
-  const quantityChanged = quantityValue !== line.quantity;
-  const kept = quantityChanged ? quantityValue : line.kept;
-  const validName = nameValue.length > 0 && Array.from(nameValue).length <= 80;
-  const validAmount = amountValue !== null && amountValue > 0 && BigInt(amountValue) <= amountLimit;
-  const validQuantity = quantityValue > 0 && quantityValue <= quantityLimit;
-  const validTargets = everyone || targets.length > 0;
-  const next = validName && validAmount && validQuantity && validTargets
-    ? { name: nameValue, amount: amountValue, quantity: quantityValue, kept, targets: everyone ? [] : ordered(targets) }
-    : null;
-  const roundsToZero = next !== null && next.kept > 0 && includedAmount(next) === 0;
-  const members = new Map(event.members.map((member) => [member.id, member]));
-  const formId = `${id}-form`;
-
-  function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setAttempted(true);
-    if (next && !roundsToZero) apply(next);
-  }
-
-  return (
-    <Sheet
-      title={tr('Изменить позицию', 'Edit item')}
-      head={`${tr('Строка', 'Line')} ${String(index + 1).padStart(2, '0')}`}
-      label={tr('Закрыть без изменений', 'Close without applying')}
-      close={close}
-      footer={<>
-        <button type="button" className="btn" onClick={close}>{tr('Отмена', 'Cancel')}</button>
-        <button type="submit" form={formId} className="btn primary">{tr('Применить', 'Apply')}</button>
-      </>}
-    >
-      <form className="receipt-form" id={formId} onSubmit={submit} noValidate>
-        <label className="field">
-          {tr('Название', 'Item name')}
-          <input value={name} onChange={(e) => setName(e.target.value)} aria-invalid={attempted && !validName} />
-        </label>
-        {attempted && !validName && <p className="receipt-invalid" role="alert">{tr('Укажите название от 1 до 80 символов.', 'Enter a name between 1 and 80 characters.')}</p>}
-        <div className="receipt-form-grid">
-          <label className="field">
-            {tr('Полная сумма', 'Full line total')}
-            <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-invalid={attempted && !validAmount} />
-          </label>
-          <label className="field">
-            {tr('Количество', 'Quantity')}
-            <input inputMode="numeric" value={quantity} onChange={(e) => setQuantity(e.target.value)} aria-invalid={attempted && !validQuantity} />
-          </label>
-        </div>
-        <p className="receipt-hint">{tr(`За все единицы, со скидкой (${event.currency}).`, `All units, after discounts (${event.currency}).`)}</p>
-        {attempted && (!validAmount || !validQuantity || roundsToZero) && (
-          <div className="receipt-invalid" role="alert">
-            {!validAmount && <p>{tr('Укажите положительную сумму в пределах лимита и с допустимым числом знаков.', 'Enter a positive amount within the limit and with the correct decimal precision.')}</p>}
-            {!validQuantity && <p>{tr('Количество — целое число от 1 до 1 000 000.', 'Quantity must be a whole number from 1 to 1,000,000.')}</p>}
-            {roundsToZero && <p>{tr('Сумма учтённых единиц округляется до нуля. Увеличьте сумму или учтите больше единиц.', 'The kept units round to zero. Increase the total or keep more units.')}</p>}
-          </div>
-        )}
-        {quantityChanged && validQuantity && <p className="receipt-note">{line.kept === 0
-          ? tr('Сохранение включит все единицы этой личной позиции.', 'Saving will share all units of this private item.')
-          : tr('Новое количество будет учтено целиком.', 'All units in the new quantity will be shared.')}</p>}
-        {seats.length > 0 ? (
-          <fieldset className="receipt-seats">
-            <legend>{tr('Кто делит эту позицию', 'Who shares this item')}</legend>
-            <div className="receipt-options">
-              <button type="button" aria-pressed={everyone} onClick={() => setEveryone(true)}>{tr('Все', 'Everyone')}</button>
-              <button type="button" aria-pressed={!everyone} onClick={() => setEveryone(false)}>{tr('Выбрать', 'Select people')}</button>
-            </div>
-            {!everyone && (
-              <div className="receipt-seat-list">
-                {seats.map((seat) => {
-                  const member = members.get(seat);
-                  const sponsor = member?.sponsor ? members.get(member.sponsor) : undefined;
-                  const notes = [
-                    seat === event.me ? tr('Вы', 'You') : '',
-                    member?.sponsor ? (sponsor ? tr(`Гость: ${sponsor.name}`, `Guest of ${sponsor.name}`) : tr('Приглашённый гость', 'Sponsored guest')) : '',
-                    member && !member.active ? tr('Неактивен', 'Inactive') : '',
-                  ].filter(Boolean);
-                  return (
-                    <label className="receipt-seat" key={seat}>
-                      <input
-                        type="checkbox"
-                        checked={targets.includes(seat)}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          setTargets((current) => checked ? ordered([...current, seat]) : current.filter((value) => value !== seat));
-                        }}
-                      />
-                      <span>{member?.name || tr(`Место №${seat}`, `Seat #${seat}`)}{notes.length > 0 && <small>{notes.join(' · ')}</small>}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            )}
-            {attempted && !validTargets && <p className="receipt-invalid" role="alert">{tr('Выберите хотя бы одного человека или нажмите «Все».', 'Select at least one person or choose Everyone.')}</p>}
-          </fieldset>
-        ) : <p className="receipt-hint"><Users size={16} aria-hidden="true" />{tr('Для этого чека нельзя выбрать участников по позициям.', 'This receipt doesn’t support per-item sharing.')}</p>}
-        {kept === 0 && <p className="receipt-hint"><EyeOff size={16} aria-hidden="true" />{tr('Позиция останется личной.', 'This item stays private.')}</p>}
-      </form>
-    </Sheet>
-  );
-}
 
 export function ReceiptEditor(props: Props) {
   const { event, draft } = props;
@@ -238,7 +30,7 @@ export function ReceiptEditor(props: Props) {
 }
 
 function EditorSession({ event, lang, draft, onBack, onSaved }: Props) {
-  const tr: Translate = (ru, en) => t(lang, ru, en);
+  const tr = (ru: string, en: string) => t(lang, ru, en);
   const isNew = draft.number === 0;
   const [original] = useState(() => draft.lines.map((line) => ({ ...line, targets: ordered(line.targets) })));
   const [lines, setLines] = useState(original);
@@ -259,57 +51,23 @@ function EditorSession({ event, lang, draft, onBack, onSaved }: Props) {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  useEffect(() => {
-    const root = editor.current;
-    const viewport = window.visualViewport;
-    if (!root || !viewport) return;
-    // The keyboard may resize only the visual viewport, not CSS viewport units.
-    const syncViewport = () => {
-      if (viewport.scale !== 1 || viewport.height >= window.innerHeight) {
-        root.style.removeProperty('--receipt-visible-height');
-        root.style.removeProperty('--receipt-viewport-bottom');
-        return;
-      }
-      root.style.setProperty('--receipt-visible-height', `${viewport.height}px`);
-      root.style.setProperty('--receipt-viewport-bottom', `${Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)}px`);
-    };
-    syncViewport();
-    viewport.addEventListener('resize', syncViewport);
-    viewport.addEventListener('scroll', syncViewport);
-    return () => {
-      viewport.removeEventListener('resize', syncViewport);
-      viewport.removeEventListener('scroll', syncViewport);
-    };
-  }, []);
+  useReceiptViewport(editor);
 
   const seats = ordered(draft.seats);
-  const eligible = new Set(seats);
   const memberNames = new Map(event.members.map((member) => [member.id, member.name]));
   const moneyText = (amount: number | bigint) => {
     if (typeof amount === 'bigint' && amount > BigInt(Number.MAX_SAFE_INTEGER)) return tr('Свыше лимита', 'Over limit');
     return money(Number(amount), event.currency, event.scale);
   };
   const previous = isNew ? undefined : event.expenses.find((expense) => expense.number === draft.number && expense.version === draft.version);
-  const total = totalOf(lines);
-  const included = lines.filter((line) => line.kept > 0).length;
-  const privateCount = lines.length - included;
-  const reduced = lines.filter((line) => line.kept < line.quantity).length;
-  const partialCount = reduced - privateCount;
-  const changes = lines.flatMap((line, index) => {
-    const before = original[index];
-    const quantity = before.quantity !== line.quantity || before.kept !== line.kept;
-    const lineDetails = before.name !== line.name || before.amount !== line.amount;
-    const sharing = !sameTargets(before.targets, line.targets);
-    return quantity || lineDetails || sharing ? [{ index, before, line, quantity, sharing }] : [];
-  });
+  const {
+    total, fullTotal, included, privateCount, reduced, partialCount, changes,
+    sharedAgain, widened, invalid, zero, exceedsLimits,
+  } = summarizeLines(lines, original, new Set(seats));
   const finalComment = comment.trim() || (isNew ? tr('Чек', 'Receipt') : '');
   const originalComment = draft.comment.trim() || (isNew ? tr('Чек', 'Receipt') : '');
   const commentChanged = finalComment !== originalComment;
   const dirty = changes.length > 0 || commentChanged;
-  const sharedAgain = changes.filter(({ before, line }) => before.kept === 0 && line.kept > 0).length;
-  const widened = changes.some(({ before, line }) => before.kept > 0 && line.kept > 0 && before.targets.length > 0 &&
-    (line.targets.length === 0 || line.targets.some((id) => !before.targets.includes(id))));
-  const fullTotal = lines.reduce((sum, line) => sum + (Number.isSafeInteger(line.amount) ? BigInt(line.amount) : 0n), 0n);
   const totals = reviewTotals(fullTotal, total, isNew ? undefined : previous ? BigInt(previous.amount) : totalOf(original));
   const excludedTotal = fullTotal - total;
   const exclusions = [
@@ -317,13 +75,10 @@ function EditorSession({ event, lang, draft, onBack, onSaved }: Props) {
     partialCount > 0 ? tr(`Учтено частично: ${partialCount}`, `Partially included: ${partialCount}`) : '',
     excludedTotal > 0n ? tr(`Не делится: ${moneyText(excludedTotal)}`, `Not shared: ${moneyText(excludedTotal)}`) : '',
   ].filter(Boolean).join(' · ');
-  const invalid = lines.findIndex((line) => !hasValidNumbers(line) || !line.name.trim() || Array.from(line.name).length > 80 ||
-    line.targets.some((id) => !eligible.has(id)));
-  const zero = lines.findIndex((line) => line.kept > 0 && includedAmount(line) === 0);
   const problem = included === 0 ? tr('Включите хотя бы одну позицию.', 'Include at least one item.') :
     invalid !== -1 ? tr(`Проверьте данные в строке ${invalid + 1}.`, `Check the details on line ${invalid + 1}.`) :
     zero !== -1 ? tr(`Сумма строки ${zero + 1} округляется до нуля. Учтите больше единиц или измените сумму.`, `Line ${zero + 1} rounds to zero. Keep more units or edit the amount.`) :
-    lines.length > 80 || fullTotal > amountLimit || total > amountLimit ? tr('Чек превышает допустимый лимит.', 'This receipt exceeds the allowed limit.') :
+    exceedsLimits ? tr('Чек превышает допустимый лимит.', 'This receipt exceeds the allowed limit.') :
     !finalComment || Array.from(finalComment).length > 160 ? tr('Укажите комментарий от 1 до 160 символов.', 'Enter a note between 1 and 160 characters.') :
     !isNew && !dirty ? tr('Нет изменений для сохранения.', 'No changes to save.') : '';
   const needle = query.trim().toLocaleLowerCase(lang);
