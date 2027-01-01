@@ -2,120 +2,24 @@ import { ArrowLeft, Check, WalletCards } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { call } from '@/shared/api/client';
 import { errorText } from '@/shared/api/errors';
-import { tg } from '@/shared/telegram/webApp';
 import { EventView } from '@/pages/event/EventView';
 import { Home } from '@/pages/home/Home';
 import { t } from '@/shared/lib/i18n';
 import { ReceiptEditor } from '@/features/receipts/editor/ReceiptEditor';
-import type { Draft, EventData, Lang, Output } from '@/shared/api/contracts';
-
-type Target =
-  | { action: 'list' }
-  | { action: 'open'; eventId: string }
-  | { action: 'draft'; eventId: string; draftId: string }
-  | { action: 'draft'; eventId: string; number: number }
-  | { action: 'invalid' };
-
-type Loading = { kind: 'loading'; target: Target };
-type EventPage = {
-  kind: 'event'; event: EventData; visit: object; saved?: boolean;
-  refresh?: { kind: 'loading' } | { kind: 'error'; error: unknown };
-};
-type Page =
-  | Loading
-  | { kind: 'error'; target: Target; error: unknown }
-  | { kind: 'home' }
-  | { kind: 'create' }
-  | EventPage
-  | { kind: 'editor'; event: EventData; draft: Draft };
-
-type Overview = Pick<Output, 'language' | 'canCreate' | 'events' | 'suggestedCurrency' | 'admin'>;
-type State = { page: Page; overview: Overview | null };
-
-function entryTarget(search: string): Target {
-  const params = new URLSearchParams(search);
-  const eventId = params.get('event');
-  const draftId = params.get('draft');
-  const expense = params.get('expense');
-
-  if (['event', 'draft', 'expense'].some((key) => params.getAll(key).length > 1)) return { action: 'invalid' };
-  if (eventId === null && draftId === null && expense === null) return { action: 'list' };
-  if (!eventId || (draftId !== null && expense !== null)) return { action: 'invalid' };
-  if (draftId !== null) return draftId ? { action: 'draft', eventId, draftId } : { action: 'invalid' };
-  if (expense !== null) {
-    const number = Number(expense);
-    if (!/^[1-9][0-9]*$/.test(expense) || !Number.isSafeInteger(number)) return { action: 'invalid' };
-    return { action: 'draft', eventId, number };
-  }
-  return { action: 'open', eventId };
-}
-
-function clearEntry(includeEvent: boolean) {
-  const url = new URL(window.location.href);
-  const previous = url.search;
-  if (includeEvent) url.searchParams.delete('event');
-  url.searchParams.delete('draft');
-  url.searchParams.delete('expense');
-  if (url.search !== previous) window.history.replaceState(window.history.state, '', url);
-}
-
-function overviewOf({ language, canCreate, events, suggestedCurrency, admin }: Output): Overview {
-  return { language, canCreate, events, suggestedCurrency, admin };
-}
-
-function eventPage(event: EventData, saved = false): EventPage {
-  return { kind: 'event', event, visit: {}, saved };
-}
-
-function loading(target: Target): Loading {
-  return { kind: 'loading', target };
-}
-
-async function readTarget(target: Target): Promise<State> {
-  if (target.action === 'invalid') throw new Error('Invalid entry link');
-  const output = await call(target);
-  const overview = overviewOf(output);
-  if (target.action === 'list') return { page: { kind: 'home' }, overview };
-  if (output.event?.id !== target.eventId) throw new Error('Missing event');
-  if (target.action === 'open') return { page: eventPage(output.event), overview };
-  if (!output.draft) throw new Error('Missing receipt draft');
-  return { page: { kind: 'editor', event: output.event, draft: output.draft }, overview };
-}
+import type { Output } from '@/shared/api/contracts';
+import { clearEntry, entryTarget } from './entry';
+import { eventPage, loading, overviewOf, readTarget } from './navigation';
+import type { EventPage, Loading, Page, State } from './navigation';
+import { useTelegram } from './useTelegram';
 
 export function App() {
-  const telegram = tg();
-  const signed = Boolean(telegram?.initData);
   const [state, setState] = useState<State>(() => ({
     page: loading(entryTarget(window.location.search)),
     overview: null,
   }));
   const { page, overview } = state;
-  const lang: Lang = overview?.language ?? (navigator.language.toLowerCase().split('-')[0] === 'ru' ? 'ru' : 'en');
+  const { telegram, signed, lang } = useTelegram(overview?.language);
   const pendingRead = useRef<{ page: Loading; result: Promise<State> } | null>(null);
-
-  useEffect(() => {
-    document.documentElement.lang = lang;
-  }, [lang]);
-
-  useEffect(() => {
-    if (!signed || !telegram) return;
-    const root = document.documentElement;
-    function applyTheme() {
-      const scheme = telegram?.colorScheme;
-      if (scheme === 'light' || scheme === 'dark') root.dataset.theme = scheme;
-      else delete root.dataset.theme;
-    }
-    applyTheme();
-    telegram.onEvent?.('themeChanged', applyTheme);
-    telegram.ready?.();
-    telegram.expand?.();
-    // In-app Back respects the current subview and the receipt discard dialog.
-    telegram.BackButton?.hide();
-    return () => {
-      telegram.offEvent?.('themeChanged', applyTheme);
-      delete root.dataset.theme;
-    };
-  }, [signed, telegram]);
 
   useEffect(() => {
     if (!signed || page.kind !== 'loading') {
