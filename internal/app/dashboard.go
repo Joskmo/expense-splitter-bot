@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
@@ -74,6 +75,10 @@ func (r request) eventView(e *domain.Event, prefix string) error {
 			fmt.Fprintf(&text, "\n\n%s", r.m.inviteHint)
 			rows = append(rows, eventButton("🔗 "+r.m.invite, "invite", id))
 		}
+	}
+	if mini := r.miniButton(url.Values{"event": {id}}); len(mini) != 0 {
+		label := r.revisionText("📊 Snapshot", "📊 Сводка")
+		rows = append(rows, append(mini, eventControl(label, "widget", id)))
 	}
 	rows = append(rows, []telegram.Button{
 		{Text: "📂 " + r.m.events, Data: "events"},

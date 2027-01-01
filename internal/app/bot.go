@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Joskmo/expense-splitter-bot/internal/access"
@@ -33,7 +34,7 @@ type Scanner interface {
 	Scan(context.Context, []byte) ([]domain.Item, error)
 }
 
-// Bot handles updates sequentially in one polling instance.
+// Bot serializes chat updates and Mini App operations that access bot state.
 type Bot struct {
 	repo     Repository
 	tg       Messenger
@@ -42,6 +43,11 @@ type Bot struct {
 	adminID  int64
 	acl      access.Store
 	steps    map[int64]*dialogue
+
+	mu            sync.Mutex
+	miniURL       string
+	miniScanSlots chan struct{}
+	miniScanRates map[int64]miniScanRate
 }
 
 func New(repo Repository, tg Messenger, scanner Scanner, username string, adminID int64, acl access.Store) *Bot {
@@ -132,6 +138,9 @@ var (
 )
 
 func (b *Bot) Handle(ctx context.Context, u telegram.Update) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
 	var answerErr error
 	if u.CallbackID != "" && b.tg.Answer(ctx, u.CallbackID) != nil {
 		answerErr = errAnswer

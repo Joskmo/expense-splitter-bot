@@ -48,6 +48,9 @@ func (r request) home() error {
 		}
 		rows = append(rows, button(label, "admin"))
 	}
+	if mini := r.miniButton(nil); len(mini) != 0 {
+		rows = append(rows, mini)
+	}
 	return r.show(nil, intro+"\n\n"+eventText, rows...)
 }
 
@@ -137,7 +140,7 @@ func (r request) eventAction(verb, data string) error {
 	switch verb {
 	case "invite", "manual", "manage", "ttl", "currency", "receipts":
 		owner = true
-	case "open", "people", "spend", "scan", "privacy", "balance", "history":
+	case "open", "people", "spend", "scan", "privacy", "balance", "history", "widget":
 	default:
 		return r.stale()
 	}
@@ -160,6 +163,8 @@ func (r request) eventAction(verb, data string) error {
 	switch verb {
 	case "open":
 		return r.eventView(e, "")
+	case "widget":
+		return r.sendMiniWidget(e)
 	case "invite":
 		return r.prompt(inviteStep, id, r.m.askInvite)
 	case "manual":

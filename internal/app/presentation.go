@@ -20,7 +20,13 @@ func (r request) say(text string, rows ...[]telegram.Button) error {
 	// Generated IDs fit; also guard IDs supplied by other repositories.
 	keyboard := rows[:0]
 	for _, row := range rows {
-		row = slices.DeleteFunc(row, func(b telegram.Button) bool { return len(b.Data) == 0 || len(b.Data) > 64 })
+		row = slices.DeleteFunc(row, func(b telegram.Button) bool {
+			if b.WebApp == nil {
+				return len(b.Data) == 0 || len(b.Data) > 64
+			}
+			base, _, _ := strings.Cut(b.WebApp.URL, "?")
+			return r.miniURL == "" || b.Data != "" || base != r.miniURL+"/" || strings.Contains(b.WebApp.URL, "#")
+		})
 		if len(row) != 0 {
 			keyboard = append(keyboard, row)
 		}
