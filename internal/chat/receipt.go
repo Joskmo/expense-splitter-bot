@@ -13,6 +13,7 @@ import (
 
 type receipt struct {
 	updateID int64 // The photo update identifies the expense across confirmation attempts.
+	snapshot string
 	items    []domain.Item
 	kept     []int // Positive counts are retained while a line is toggled off.
 	excluded []bool
@@ -85,7 +86,7 @@ func (r request) scanPhoto(d *dialogue) error {
 		return nil
 	}
 	if application.Snapshot(e) != snapshot {
-		return r.show(nil, r.m.Stale, eventButton(r.m.BackToScan, "scan", d.eventID), r.backButton(d.eventID))
+		return r.staleReceipt(d.eventID)
 	}
 	if scanErr != nil {
 		return r.scanFailure(d, scanErr)
@@ -93,7 +94,7 @@ func (r request) scanPhoto(d *dialogue) error {
 	if !application.ValidItems(items) {
 		return r.scanFailure(d, application.ErrUnreadable)
 	}
-	x := &receipt{updateID: r.u.ID, items: slices.Clone(items)}
+	x := &receipt{updateID: r.u.ID, snapshot: snapshot, items: slices.Clone(items)}
 	x.restoreAll()
 	return r.previewReceipt(d.eventID, code, x)
 }
@@ -108,6 +109,10 @@ func (r request) checkReceiptEvent(id, code string) (*domain.Event, error) {
 		return nil, r.currencyChanged(id)
 	}
 	return e, nil
+}
+
+func (r request) staleReceipt(id string) error {
+	return r.show(nil, r.m.Stale, eventButton(r.m.BackToScan, "scan", id), r.backButton(id))
 }
 
 func (r request) startReceiptRevision(id, code string, v revision) error {
@@ -134,7 +139,14 @@ func (r request) checkReceiptDraft(d *dialogue) (*domain.Event, error) {
 	}
 	v := d.receipt.revision
 	if v == nil {
-		return r.checkReceiptEvent(d.eventID, d.currency)
+		e, err := r.checkReceiptEvent(d.eventID, d.currency)
+		if e == nil {
+			return nil, err
+		}
+		if d.receipt.snapshot != application.Snapshot(e) {
+			return nil, r.staleReceipt(d.eventID)
+		}
+		return e, nil
 	}
 	e, x, err := r.revisionCurrent(d.eventID, d.currency, *v)
 	if e == nil {

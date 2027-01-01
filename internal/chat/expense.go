@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Joskmo/expense-splitter-bot/internal/application"
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 )
 
@@ -58,6 +59,9 @@ func (r request) recordExpense(d *dialogue, updateID int64, draft domain.Expense
 		if e.CurrencyCode() != d.currency {
 			return domain.ErrCurrencyMismatch
 		}
+		if x := d.receipt; x != nil && x.revision == nil && x.snapshot != application.Snapshot(e) {
+			return domain.ErrExpenseStale
+		}
 		event = e
 		err := e.RecordDraft(r.u.UserID, strconv.FormatInt(updateID, 10), draft, time.Now().UTC())
 		if err != nil && !errors.Is(err, domain.ErrDuplicate) {
@@ -70,6 +74,9 @@ func (r request) recordExpense(d *dialogue, updateID int64, draft domain.Expense
 	}
 	if errors.Is(err, domain.ErrCurrencyMismatch) {
 		return r.currencyChanged(d.eventID)
+	}
+	if errors.Is(err, domain.ErrExpenseStale) {
+		return r.staleReceipt(d.eventID)
 	}
 	if err != nil {
 		return r.writeFailure(err, d.eventID, r.m.BadExpense)

@@ -32,6 +32,9 @@ func (r request) miniWriteSave(e *domain.Event, in MiniInput, chat *application.
 			if chat.Currency != e.CurrencyCode() {
 				return 0, MiniError("currency")
 			}
+			if chat.Snapshot != application.Snapshot(e) {
+				return 0, MiniError("stale")
+			}
 			if len(in.Lines) != len(chat.Lines) {
 				return 0, MiniError("invalid")
 			}

@@ -37,6 +37,7 @@ var (
 // ChatDraft is the receipt data passed from a chat preview to the Mini App.
 type ChatDraft struct {
 	Currency string
+	Snapshot string
 	UpdateID int64
 	Lines    []domain.ReceiptLine
 }

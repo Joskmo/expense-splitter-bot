@@ -40,7 +40,7 @@ func (r request) miniDraft(e *domain.Event, in MiniInput) (*MiniDraft, error) {
 		if draft.Currency != code || (in.Currency != "" && in.Currency != code) {
 			return nil, MiniError("currency")
 		}
-		if in.Version != 0 || len(draft.Lines) == 0 {
+		if in.Version != 0 || len(draft.Lines) == 0 || draft.Snapshot != application.Snapshot(e) {
 			return nil, MiniError("stale")
 		}
 		out := r.miniNewReceiptDraft(e, draft.Lines)

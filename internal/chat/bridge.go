@@ -29,7 +29,7 @@ func (b *Bot) Draft(uid int64, eventID, nonce string) (application.ChatDraft, bo
 			rows[i].Kept = x.kept[i]
 		}
 	}
-	return application.ChatDraft{Currency: d.currency, UpdateID: x.updateID, Lines: rows}, true
+	return application.ChatDraft{Currency: d.currency, Snapshot: x.snapshot, UpdateID: x.updateID, Lines: rows}, true
 }
 
 // Saved clears the committed chat draft and best-effort confirms it in chat.
