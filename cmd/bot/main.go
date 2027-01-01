@@ -35,6 +35,10 @@ func run(ctx context.Context) error {
 	if token == "" {
 		return errors.New("TG_BOT_API_KEY is required")
 	}
+	adminID, err := configuredAdminID()
+	if err != nil {
+		return err
+	}
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -68,7 +72,7 @@ func run(ctx context.Context) error {
 		return errors.New("Telegram getMe returned an invalid username")
 	}
 
-	bot := app.New(repo, tg, newReceiptScanner(), username)
+	bot := app.New(repo, tg, newReceiptScanner(), username, adminID, repo)
 	log.Printf("Bot @%s started", username)
 	return poll(ctx, tg, bot)
 }

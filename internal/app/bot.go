@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Joskmo/expense-splitter-bot/internal/access"
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 	"github.com/Joskmo/expense-splitter-bot/internal/telegram"
 )
@@ -37,11 +38,17 @@ type Bot struct {
 	tg       Messenger
 	scanner  Scanner
 	username string
+	adminID  int64
+	acl      access.Store
 	steps    map[int64]*dialogue
 }
 
-func New(repo Repository, tg Messenger, scanner Scanner, username string) *Bot {
-	return &Bot{repo: repo, tg: tg, scanner: scanner, username: username, steps: make(map[int64]*dialogue)}
+func New(repo Repository, tg Messenger, scanner Scanner, username string, adminID int64, acl access.Store) *Bot {
+	if !hasAccessStore(acl) {
+		acl = nil
+	}
+	return &Bot{repo: repo, tg: tg, scanner: scanner, username: username,
+		adminID: adminID, acl: acl, steps: make(map[int64]*dialogue)}
 }
 
 type step uint8
@@ -87,6 +94,7 @@ type dialogue struct {
 	receiptIndex int
 	nonce        string
 	actions      map[string]action
+	admin        *adminDialog
 }
 
 // Actions belong to one displayed keyboard, not just to an event or user.
@@ -117,25 +125,36 @@ var (
 )
 
 func (b *Bot) Handle(ctx context.Context, u telegram.Update) error {
-	if u.UserID <= 0 {
-		return nil
-	}
 	var answerErr error
 	if u.CallbackID != "" && b.tg.Answer(ctx, u.CallbackID) != nil {
 		answerErr = errAnswer
 	}
+	if u.UserID <= 0 {
+		return answerErr
+	}
 	r := request{Bot: b, ctx: ctx, u: u, m: localized("", u.Language)}
+	if b.acl == nil || b.adminID <= 0 || b.adminID > maxAccessAdminID {
+		return errors.Join(answerErr, r.accessError())
+	}
 	lang, err := b.repo.Language(ctx, u.UserID)
 	if err != nil {
-		return errors.Join(answerErr, r.storageError())
+		return errors.Join(answerErr, r.accessError())
 	}
 	r.m = localized(lang, u.Language)
 	return errors.Join(answerErr, r.route())
 }
 
 func (r request) route() error {
+	if allowed, err := r.admit(); !allowed || err != nil {
+		return err
+	}
 	if r.u.CallbackID != "" {
 		r.editMessageID = r.u.MessageID
+	}
+	if handled, err := r.adminRoute(); handled || err != nil {
+		return err
+	}
+	if r.u.CallbackID != "" {
 		return r.callback(r.u.Data)
 	}
 	if r.u.Data != "" {
@@ -178,8 +197,8 @@ func (r request) route() error {
 
 func (r request) command(text string) error {
 	args := strings.Fields(text)
-	command, username, addressed := strings.Cut(args[0], "@")
-	if addressed && !strings.EqualFold(username, r.username) {
+	command, ok := r.commandForBot(args[0])
+	if !ok {
 		return nil
 	}
 	switch command {
@@ -189,6 +208,9 @@ func (r request) command(text string) error {
 			return r.home()
 		case 2:
 			r.clear()
+			if len(args[1]) != inviteTokenSize {
+				return r.say(r.m.badInvite, r.homeButton())
+			}
 			return r.claimInvite(args[1])
 		default:
 			r.clear()
@@ -203,6 +225,11 @@ func (r request) command(text string) error {
 	default:
 		return r.say(r.m.useMenu, r.homeButton())
 	}
+}
+
+func (r request) commandForBot(word string) (string, bool) {
+	command, username, addressed := strings.Cut(word, "@")
+	return command, !addressed || (username != "" && strings.EqualFold(username, r.username))
 }
 
 func (r request) callback(data string) error {

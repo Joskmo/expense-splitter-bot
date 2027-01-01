@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Joskmo/expense-splitter-bot/internal/app"
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 )
 
@@ -37,7 +36,7 @@ func (s *receiptCurrencyScanner) ScanCurrency(_ context.Context, photo []byte, c
 func newReceiptCurrencyHarness(t *testing.T, scanner *receiptCurrencyScanner) (*contractHarness, string) {
 	t.Helper()
 	h := newContractHarness(t)
-	h.bot = app.New(h.db, &h.wire, scanner, contractUsername)
+	h.bot = newTestBot(h.db, &h.wire, scanner, contractUsername)
 	id := h.seed()
 	h.update(id, func(e *domain.Event) error { return e.SetCurrency(contractOwner, "KWD") })
 	return h, id

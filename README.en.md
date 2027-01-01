@@ -6,7 +6,7 @@ Split expenses in private Telegram chats. Each event has its own currency, guest
 
 ## Run with Docker Compose
 
-Copy `.env.example` to `.env` if you do not already have one. Set `TG_BOT_API_KEY` from BotFather and `CHATGPT_API_KEY` for OpenAI receipt recognition. Manual expenses and itemized QR codes work without an OpenAI key. `OPENAI_MODEL` defaults to `gpt-6.2-sol`; use a model supporting images and structured outputs. Never commit `.env` or publish expanded Compose configuration.
+Copy `.env.example` to `.env` if you do not already have one. Set `TG_ADMIN_ID` to your numeric Telegram user ID (see [Private access](#private-access)), `TG_BOT_API_KEY` from BotFather and `CHATGPT_API_KEY` for OpenAI receipt recognition. Manual expenses and itemized QR codes work without an OpenAI key. `OPENAI_MODEL` defaults to `gpt-6.2-sol`; use a model supporting images and structured outputs. Never commit `.env` or publish expanded Compose configuration.
 
 ```sh
 docker compose up -d --build bot
@@ -15,6 +15,18 @@ docker compose logs --tail 20 bot
 ```
 
 Open the bot shown in the logs and send `/start`. Run one polling instance per bot token, with no webhook. No inbound port is required. If the default subnet overlaps another network, set `BOT_SUBNET` to an unused subnet.
+
+## Private access
+
+Before starting, set `TG_ADMIN_ID` in `.env` to the sole administrator’s numeric Telegram user ID, not a handle or group ID. The bot refuses to start without a valid ID. **Only the administrator has access by default**, including on upgrade. Back up the data volume before upgrading: SQLite migrates automatically to schema version 2. Existing events and expenses remain intact, but previous participants need access too.
+
+Open `/admin` in a private chat or use the administrator button in `/menu`:
+
+- **Personal link** binds the invitation to a Telegram ID. Prefer this if a link might be forwarded. A friend can send `/start` to see their own ID.
+- **Invite** issues a link for the first eligible new user to open it and press Start. Share privately. Both kinds expire after seven days, work once and can be revoked while pending. Only a hash is stored; keep the original message or issue a replacement.
+- **Add by ID** grants access directly after confirmation. Use **Users** to block or restore access. A new invitation cannot override a block. Blocking does not remove someone from events or change their debts.
+
+Bot access and event invitations are independent. Grant bot access first, then share a separate event link. A friend who opened the event link first can open it again after admission. The bot administrator does not gain access to other people’s events.
 
 ## Getting around
 

@@ -6,7 +6,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Joskmo/expense-splitter-bot/internal/app"
 	"github.com/Joskmo/expense-splitter-bot/internal/domain"
 	"github.com/Joskmo/expense-splitter-bot/internal/telegram"
 )
@@ -55,7 +54,7 @@ func newUXProgressHarness(t *testing.T, progressErr error) (*contractHarness, *u
 	t.Helper()
 	h := newContractHarness(t)
 	wire := &uxProgressWire{contractWire: &h.wire, progressErr: progressErr}
-	h.bot = app.New(h.db, wire, &h.scan, contractUsername)
+	h.bot = newTestBot(h.db, wire, &h.scan, contractUsername)
 	return h, wire
 }
 

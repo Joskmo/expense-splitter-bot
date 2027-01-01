@@ -30,6 +30,22 @@ CREATE TABLE languages (
 PRAGMA user_version = 1;
 `
 
+const schemaV2 = `
+CREATE TABLE access_users (
+    user_id INTEGER PRIMARY KEY CHECK (user_id > 0),
+    name TEXT NOT NULL DEFAULT '',
+    blocked INTEGER NOT NULL CHECK (blocked IN (0, 1))
+);
+CREATE TABLE access_invites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hash TEXT NOT NULL UNIQUE,
+    target INTEGER NOT NULL CHECK (target >= 0),
+    expires_sec INTEGER NOT NULL,
+    expires_nsec INTEGER NOT NULL
+);
+PRAGMA user_version = 2;
+`
+
 func (s *Store) migrate(ctx context.Context) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		var version int
@@ -38,9 +54,14 @@ func (s *Store) migrate(ctx context.Context) error {
 		}
 		switch version {
 		case 0:
-			_, err := tx.ExecContext(ctx, schemaV1)
-			return err
+			if _, err := tx.ExecContext(ctx, schemaV1); err != nil {
+				return err
+			}
+			fallthrough
 		case 1:
+			_, err := tx.ExecContext(ctx, schemaV2)
+			return err
+		case 2:
 			return nil
 		default:
 			return fmt.Errorf("unsupported schema version %d", version)
