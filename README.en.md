@@ -114,6 +114,8 @@ The payer or organizer can open a receipt and select **Delete permanently**. Che
 
 ## Storage and testing
 
+[Mini App architecture and development (in Russian)](web/README.md).
+
 SQLite lives in the `events` volume at `/data/events.db`. Stop the bot before backing up the whole `/data` directory, including any WAL files. Use `docker compose down` without `-v` to retain data. Unconfirmed drafts are in memory. Chat updates are sequential, so a long scan can delay other users. For public access, plan API spending limits and abuse controls before sharing the bot widely.
 
 ```sh
