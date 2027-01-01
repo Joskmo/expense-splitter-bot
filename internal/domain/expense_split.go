@@ -6,19 +6,92 @@ import (
 	"maps"
 	"math/bits"
 	"slices"
+	"strconv"
+	"strings"
 )
 
 func expenseShares(amount int64, split []int) map[int]int64 {
+	shares := make(map[int]int64, len(split))
+	addExpenseShares(shares, amount, split)
+	return shares
+}
+
+func addExpenseShares(shares map[int]int64, amount int64, split []int) {
 	seats := int64(len(split))
 	base, extra := amount/seats, amount%seats
-	shares := make(map[int]int64, len(split))
 	for i, id := range split {
 		shares[id] += base
 		if int64(i) < extra {
 			shares[id]++
 		}
 	}
-	return shares
+}
+
+// draftExpenseShares uses validated portions in kept-row order. Without a
+// historical split, it checks that no rows target seats and leaves allocation
+// to the legacy weights.
+func draftExpenseShares(d ExpenseDraft, items []Item, seats, split []int) (map[int]int64, error) {
+	var shares map[int]int64
+	shared := d.Amount
+	for _, line := range d.Lines {
+		var targetSplit []int
+		if line.For != "" {
+			var err error
+			targetSplit, err = receiptTargetSplit(line.For, seats, split)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if line.Kept == 0 {
+			continue
+		}
+		amount := items[0].Amount
+		items = items[1:]
+		if len(targetSplit) == 0 {
+			continue
+		}
+		if shares == nil {
+			shares = make(map[int]int64, len(split))
+		}
+		addExpenseShares(shares, amount, targetSplit)
+		shared -= amount
+	}
+	if len(split) != 0 && shared != 0 {
+		if shares == nil {
+			return expenseShares(shared, split), nil
+		}
+		addExpenseShares(shares, shared, split)
+	}
+	return shares, nil
+}
+
+func receiptTargetSplit(targets string, seats, split []int) ([]int, error) {
+	if len(seats) == 0 || len(seats) != len(split) {
+		return nil, errors.New("receipt targeting requires the original seats")
+	}
+	ids := make(map[int]struct{})
+	previous := 0
+	for _, token := range strings.Split(targets, ",") {
+		id, err := strconv.Atoi(token)
+		if err != nil || id <= previous || strconv.Itoa(id) != token {
+			return nil, errors.New("receipt targets must be strictly increasing seat IDs")
+		}
+		ids[id] = struct{}{}
+		previous = id
+	}
+	// Select from the original split so rounding follows the original seat
+	// order and a dependent's share is charged to its original sponsor.
+	targetSplit := make([]int, 0, len(ids))
+	for i, id := range seats {
+		if _, ok := ids[id]; ok {
+			targetSplit = append(targetSplit, split[i])
+			delete(ids, id)
+		}
+	}
+	if len(ids) != 0 {
+		return nil, errors.New("receipt target is not an original seat")
+	}
+	return targetSplit, nil
 }
 
 func (e *Event) legacyExpenseWeights(x *Expense) map[int]int64 {
