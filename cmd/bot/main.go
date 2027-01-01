@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -43,6 +44,24 @@ func run(ctx context.Context) error {
 		return nil
 	}
 
+	miniURL := os.Getenv("MINI_APP_URL")
+	var miniListener net.Listener
+	if miniURL != "" {
+		// Validate before getMe; the live bot needs the username from that call.
+		if err := new(app.Bot).EnableMini(miniURL); err != nil {
+			return errMiniURL
+		}
+		var config net.ListenConfig
+		miniListener, err = config.Listen(ctx, "tcp", miniListenAddr)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return errors.New("Mini App HTTP server could not listen on " + miniListenAddr)
+		}
+		defer miniListener.Close()
+	}
+
 	path := os.Getenv("DB_PATH")
 	if path == "" {
 		path = "/data/events.db"
@@ -73,7 +92,15 @@ func run(ctx context.Context) error {
 	}
 
 	bot := app.New(repo, tg, newReceiptScanner(), username, adminID, repo)
+	if miniListener != nil {
+		if err := bot.EnableMini(miniURL); err != nil {
+			return errMiniURL
+		}
+	}
 	log.Printf("Bot @%s started", username)
+	if miniListener != nil {
+		return serveMini(ctx, miniListener, token, tg, bot)
+	}
 	return poll(ctx, tg, bot)
 }
 

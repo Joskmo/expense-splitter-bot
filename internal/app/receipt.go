@@ -253,6 +253,9 @@ func (r request) confirmReceipt(d *dialogue) error {
 		}
 		v := *x.revision
 		draft.Comment = v.draft.Comment
+		for i, row := range v.draft.Lines {
+			draft.Lines[i].For = row.For
+		}
 		v.draft = draft
 		v.editorPage = x.page
 		return r.reviewRevision(d.eventID, d.currency, v)

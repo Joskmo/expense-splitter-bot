@@ -18,6 +18,7 @@ type Expense struct {
 	Items     []Item
 	Lines     []ReceiptLine
 	Split     []int
+	Seats     []int `json:",omitempty"` // Original member IDs, parallel to Split.
 	Changes   []ExpenseChange
 	Deleted   bool
 	CreatedAt time.Time
@@ -76,6 +77,7 @@ func (e *Event) RecordDraft(actor int64, key string, d ExpenseDraft, now time.Ti
 	}
 
 	split := make([]int, 0, len(e.Members))
+	seats := make([]int, 0, len(e.Members))
 	for _, m := range e.Members {
 		if !m.Active {
 			continue
@@ -84,12 +86,17 @@ func (e *Event) RecordDraft(actor int64, key string, d ExpenseDraft, now time.Ti
 		if m.Sponsor != 0 {
 			responsible = m.Sponsor
 		}
+		seats = append(seats, m.ID)
 		split = append(split, responsible)
+	}
+	shares, err := draftExpenseShares(d, items, seats, split)
+	if err != nil {
+		return err
 	}
 	e.Expenses = append(e.Expenses, Expense{
 		Key: key, Payer: payer.ID, Amount: d.Amount, Comment: d.Comment,
-		Shares: expenseShares(d.Amount, split), Items: items, Lines: slices.Clone(d.Lines),
-		Split: split, CreatedAt: now.UTC(),
+		Shares: shares, Items: items, Lines: slices.Clone(d.Lines),
+		Split: split, Seats: seats, CreatedAt: now.UTC(),
 	})
 	return nil
 }

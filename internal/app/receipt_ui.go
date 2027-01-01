@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -174,6 +175,11 @@ func (r request) previewReceipt(id, code string, x *receipt) error {
 	hint, unitHint := labels.hint, labels.unitHint
 	if x.revision != nil {
 		text.WriteString(labels.draftHeader + "\n\n")
+		if slices.ContainsFunc(x.revision.draft.Lines, func(row domain.ReceiptLine) bool { return row.For != "" }) {
+			text.WriteString(r.revisionText(
+				"Some items are split among specific participants. Edits keep those assignments.",
+				"Некоторые позиции делятся только между указанными участниками. При редактировании эти назначения сохраняются.") + "\n\n")
+		}
 		hint, unitHint = "", labels.draftUnitHint
 	}
 	fmt.Fprintf(&text, labels.summary+"\n\n", x.page+1, x.lastPage()+1, kept, count)
@@ -224,7 +230,14 @@ func (r request) previewReceipt(id, code string, x *receipt) error {
 		rows = append(rows, nav)
 	}
 	if kept > 0 {
-		rows = append(rows, d.button(fmt.Sprintf(labels.save, includedText, code), saveReceipt, 0))
+		save := d.button(fmt.Sprintf(labels.save, includedText, code), saveReceipt, 0)
+		save[0].Style = "success"
+		rows = append(rows, save)
+	}
+	if x.revision == nil && d.nonce != "" {
+		if mini := r.miniButton(url.Values{"event": {id}, "draft": {d.nonce}}); len(mini) != 0 {
+			rows = append(rows, mini)
+		}
 	}
 	controls := append(d.button(r.m.cancel, cancelReceipt, 0), d.button(labels.edit, editReceipt, 0)...)
 	if changed {

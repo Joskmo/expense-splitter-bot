@@ -1,0 +1,20 @@
+services:
+  bot:
+    environment:
+      MINI_APP_URL: https://${MINI_APP_HOST:?set MINI_APP_HOST}
+    networks:
+      - web
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: web
+      traefik.http.routers.expense-splitter.rule: Host(`${MINI_APP_HOST:?set MINI_APP_HOST}`)
+      traefik.http.routers.expense-splitter.entrypoints: websecure
+      traefik.http.routers.expense-splitter.tls: "true"
+      traefik.http.routers.expense-splitter.tls.certresolver: letsencrypt
+      traefik.http.routers.expense-splitter.service: expense-splitter
+      traefik.http.services.expense-splitter.loadbalancer.server.port: "8080"
+
+networks:
+  web:
+    external: true
+    name: web

@@ -71,7 +71,11 @@ func (s *ScannerChain) scanQR(ctx context.Context, photo []byte, code string) ([
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	raw := readQR(ctx, photo)
+	return s.scanQRText(ctx, readQR(ctx, photo), code)
+}
+
+// scanQRText returns no items and no error when the QR cannot supply usable receipt items.
+func (s *ScannerChain) scanQRText(ctx context.Context, raw, code string) ([]domain.Item, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -91,6 +95,7 @@ func (s *ScannerChain) scanQR(ctx context.Context, photo []byte, code string) ([
 		}
 		return items, nil
 	}
+	// Only literal fiscal fields, never a URL, may reach the configured lookup.
 	total := fiscalTotal(raw)
 	if total == 0 {
 		return nil, nil

@@ -2,7 +2,9 @@ package app
 
 import (
 	"fmt"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,6 +16,7 @@ const historyDetailPageSize = 5
 
 type historyLabels struct {
 	expense, payer, recorded, share, oldShare, items     string
+	itemFor                                              string
 	edit, remove, restore, changes, details              string
 	prev, next, back                                     string
 	deleted, deletedNote, noChanges, revertButton        string
@@ -24,7 +27,7 @@ type historyLabels struct {
 
 var historyEN = historyLabels{
 	expense: "Expense", payer: "Paid by", recorded: "Recorded", share: "Your share",
-	oldShare: "Your share before deletion", items: "Included items",
+	oldShare: "Your share before deletion", items: "Included items", itemFor: "For",
 	edit: "Edit", remove: "Delete", restore: "Restore", changes: "Changes", details: "Expense details",
 	prev: "← Previous", next: "Next →", back: "Back to history",
 	deleted: "Deleted", deletedNote: "Deleted — not counted in balances.", noChanges: "No changes yet.",
@@ -38,7 +41,7 @@ var historyEN = historyLabels{
 
 var historyRU = historyLabels{
 	expense: "Расход", payer: "Оплатил(а)", recorded: "Дата записи", share: "Ваша доля",
-	oldShare: "Ваша доля до удаления", items: "Включённые позиции",
+	oldShare: "Ваша доля до удаления", items: "Включённые позиции", itemFor: "Для",
 	edit: "Изменить", remove: "Удалить", restore: "Восстановить", changes: "Изменения", details: "Детали расхода",
 	prev: "← Предыдущая", next: "Следующая →", back: "К истории",
 	deleted: "Удалено", deletedNote: "Расход удалён и не учитывается в балансе.", noChanges: "Изменений пока нет.",
@@ -96,10 +99,7 @@ func (r request) expenseDetail(e *domain.Event, v revision, page int, notice str
 			fmt.Fprintf(&text, " · "+r.expenseLabels().historyPage, page+1, lastPage+1)
 		}
 		text.WriteByte('\n')
-		from := page * historyDetailPageSize
-		for _, item := range x.Items[from:min(from+historyDetailPageSize, len(x.Items))] {
-			fmt.Fprintf(&text, "• %s ×%d — %s\n", line(item.Name), item.Units(), historyMoney(item.Amount, code))
-		}
+		historyReceiptItems(&text, e, x, labels, code, page*historyDetailPageSize)
 	}
 	if x.LegacySplit() {
 		fmt.Fprintf(&text, "\n%s\n", labels.legacySplit)
@@ -117,12 +117,52 @@ func (r request) expenseDetail(e *domain.Event, v revision, page int, notice str
 			rows = append(rows, d.button(labels.restore, revRestore, 0))
 		} else {
 			rows = append(rows, append(d.button(labels.edit, revEdit, page), d.button(labels.remove, revDelete, 0)...))
+			if x.IsReceipt() {
+				if mini := r.miniButton(url.Values{"event": {e.ID}, "expense": {strconv.Itoa(number)}}); len(mini) != 0 {
+					rows = append(rows, mini)
+				}
+			}
 		}
 	}
 	if r.canPurgeReceipt(e, x) {
 		rows = append(rows, r.purgeButton(d))
 	}
 	return r.show(d, strings.TrimSpace(text.String()), append(rows, d.button(labels.changes, revChanges, 0), r.historyBack(e.ID, v))...)
+}
+
+func historyReceiptItems(text *strings.Builder, e *domain.Event, x *domain.Expense, labels *historyLabels, code string, from int) {
+	// Each portion in Items corresponds to the next kept row, even across pages.
+	// Use the full rows only for targets; all item data comes from the kept portions.
+	full := 0
+	for i, item := range x.Items[:min(from+historyDetailPageSize, len(x.Items))] {
+		var targets string
+		for full < len(x.Lines) {
+			row := x.Lines[full]
+			full++
+			if row.Kept > 0 {
+				targets = row.For
+				break
+			}
+		}
+		if i < from {
+			continue
+		}
+		fmt.Fprintf(text, "• %s ×%d — %s", line(item.Name), item.Units(), historyMoney(item.Amount, code))
+		if targets != "" {
+			const targetLimit = 3
+			var names []string
+			for token := range strings.SplitSeq(targets, ",") {
+				if len(names) == targetLimit {
+					names = append(names, "…")
+					break
+				}
+				id, _ := strconv.Atoi(token)
+				names = append(names, revisionPreviewText(historyMemberName(e, id, labels), 32))
+			}
+			fmt.Fprintf(text, " · %s: %s", labels.itemFor, strings.Join(names, ", "))
+		}
+		text.WriteByte('\n')
+	}
 }
 
 func (r request) expenseChanges(e *domain.Event, v revision, page int) error {

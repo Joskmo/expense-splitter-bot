@@ -16,6 +16,7 @@ var (
 type ReceiptLine struct {
 	Item Item
 	Kept int
+	For  string `json:",omitempty"` // Increasing original seat IDs separated by commas; empty means all.
 }
 
 type ExpenseDraft struct {
@@ -131,15 +132,17 @@ func (e *Event) applyExpenseDraft(x *Expense, before, d ExpenseDraft, kind strin
 	if err != nil {
 		return err
 	}
-	var shares, weights map[int]int64
+	shares, err := draftExpenseShares(d, items, x.Seats, x.Split)
+	if err != nil {
+		return err
+	}
+	var weights map[int]int64
 	if x.LegacySplit() {
 		weights = e.legacyExpenseWeights(x)
 		shares, err = weightedExpenseShares(d.Amount, weights)
 		if err != nil {
 			return err
 		}
-	} else {
-		shares = expenseShares(d.Amount, x.Split)
 	}
 	x.Amount, x.Comment, x.Lines = d.Amount, d.Comment, slices.Clone(d.Lines)
 	x.Items, x.Shares, x.LegacyShares = items, shares, weights
