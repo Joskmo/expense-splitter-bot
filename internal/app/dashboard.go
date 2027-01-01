@@ -14,6 +14,9 @@ func (r request) eventView(e *domain.Event, prefix string) error {
 	if text == "" {
 		return r.denied()
 	}
+	if r.miniURL != "" {
+		r.card = miniCard{eventID: e.ID}
+	}
 	return r.show(nil, text, rows...)
 }
 

@@ -56,6 +56,10 @@ func (b *Bot) Mini(ctx context.Context, u MiniUser, in MiniInput) (MiniOutput, e
 		invite, err = r.miniWrite(in)
 		if err == nil {
 			e, err = r.miniLoad(in.EventID)
+			if err == nil && (in.Action != "save" || in.DraftID == "") {
+				// Build the Mini response before the best-effort edit, still under b.mu.
+				defer r.refreshMiniCard(e, in)
+			}
 		}
 	}
 	if err != nil {

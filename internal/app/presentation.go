@@ -16,7 +16,7 @@ type progressSender interface {
 	Progress(context.Context, int64, string) (int64, error)
 }
 
-func (r request) say(text string, rows ...[]telegram.Button) error {
+func (r request) renderedKeyboard(rows [][]telegram.Button) [][]telegram.Button {
 	// Generated IDs fit; also guard IDs supplied by other repositories.
 	keyboard := rows[:0]
 	for _, row := range rows {
@@ -31,14 +31,23 @@ func (r request) say(text string, rows ...[]telegram.Button) error {
 			keyboard = append(keyboard, row)
 		}
 	}
+	return keyboard
+}
+
+func (r request) say(text string, rows ...[]telegram.Button) error {
+	keyboard := r.renderedKeyboard(rows)
 	store, messenger, tracked := r.keyboardPorts()
 	if r.editMessageID > 0 && !strings.Contains(text, "?start=") {
 		if editor, ok := r.tg.(messageEditor); ok && editor.Edit(r.ctx, r.u.UserID, r.editMessageID, text, keyboard) == nil {
 			if tracked {
 				if len(keyboard) == 0 {
 					r.forgetEditedKeyboard(store)
+					if r.miniCards[r.u.UserID].mid == r.editMessageID {
+						delete(r.miniCards, r.u.UserID)
+					}
 				} else {
 					r.recordKeyboard(store, messenger, r.editMessageID)
+					r.rememberMiniCard(r.editMessageID)
 				}
 			}
 			return nil
@@ -50,6 +59,7 @@ func (r request) say(text string, rows ...[]telegram.Button) error {
 			return errSend
 		}
 		r.recordKeyboard(store, messenger, mid)
+		r.rememberMiniCard(mid)
 		return nil
 	}
 	if r.tg.Send(r.ctx, r.u.UserID, text, keyboard) != nil {
