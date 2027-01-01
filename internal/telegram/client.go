@@ -27,9 +27,14 @@ type Client struct {
 }
 
 type Button struct {
-	Text  string `json:"text"`
-	Data  string `json:"callback_data"`
-	Style string `json:"style,omitempty"`
+	Text   string      `json:"text"`
+	Data   string      `json:"callback_data,omitempty"`
+	Style  string      `json:"style,omitempty"`
+	WebApp *WebAppInfo `json:"web_app,omitempty"`
+}
+
+type WebAppInfo struct {
+	URL string `json:"url"`
 }
 
 func New(token, base string, client *http.Client) *Client {
