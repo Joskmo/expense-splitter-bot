@@ -18,13 +18,17 @@ Open the bot shown in the logs and send `/start`. Run one polling instance per b
 
 ## Telegram Mini App
 
-Chat remains fully usable. Tap **Events in app** in `/menu` or **Event overview** inside an event for history, transfers and statistics. The private chat snapshot reflects the time shown in UTC. If Telegram rejects the widget, the bot shows the ordinary overview instead.
+Chat remains fully usable. Tap **Events in app** in `/menu` or **Event overview** on the event dashboard for history, transfers and statistics. **More → Snapshot** shows a point-in-time view in chat with a UTC timestamp. If Telegram rejects the widget, the bot shows the ordinary overview instead.
 
-1. Send a receipt in chat, then tap **Open editor** on its preview. Keep the chat draft active until you save. No second scan is needed. The payer can also reopen a saved receipt from history.
+1. Send a receipt in chat, then tap **Open editor** on its preview. Keep the chat draft active until you save. No second scan is needed, and the bot confirms the save in chat. The payer can also reopen a saved receipt from history.
 2. Search for a product, keep e.g. five of six bottles and select just the people sharing that row. All untargeted rows split as one total across everyone. Sponsored shares go to the original sponsor. Edits use the original group; legacy receipts without a seat snapshot do not offer targeting.
-3. Review the total and visible items before saving. Only the payer sees excluded rows. The administrator can review requests, approve organizers, block users and restore access in the app. Use `/admin` in chat to issue or revoke bot invitations.
+3. Tap **Review** to compare the full receipt total with the shared total for a new receipt, or the previously saved total with the new shared total for an existing receipt. Equal totals are shown once. The details scroll separately from the bottom action bar. Check the total and what others will see: only the payer sees excluded rows.
 
-Scan a QR with Telegram’s camera where supported or paste the code. Neither option uses OCR. Choose a JPEG or PNG of up to 20 MiB. When you tap **Send photo**, the app prepares a JPEG copy on your device if needed to fit the 10 MiB and 16 megapixel upload limits. The original does not change. If processing is unavailable, send the file in chat instead. The app allows 5 photos per 10 minutes and 15 QR codes per minute per account, with at most two concurrent Mini App scans. These in-memory limits do not enforce a monthly spending cap.
+For a new receipt in the app, start by choosing a PNG or JPEG up to 20 MiB from your device. The file is uploaded only when you tap **Send photo**. If needed, the app prepares a JPEG copy on your device to fit the 10 MiB and 16 megapixel upload limits without changing the original. If processing is unavailable, send the file in chat instead. You can also scan a QR code with Telegram’s camera where supported or expand the field to paste the QR contents manually. Neither QR option uses OCR. The app allows 5 photos per 10 minutes and 15 QR codes per minute per account, with at most two concurrent Mini App scans. These in-memory limits do not enforce a monthly spending cap.
+
+After saving changes made directly in the Mini App, the bot tries to refresh the dashboard in place only if it is still the current chat card for that event and the bot has tracked it since startup. After a restart or if Telegram refuses the edit, saved changes are still there: reopen the event from `/events`.
+
+The administrator can review requests, approve organizers, block users and restore access in the app. Use `/admin` in chat to issue or revoke bot invitations.
 
 ### Server setup
 
@@ -61,9 +65,11 @@ The user limit does not cap recognition costs. Successful itemized QR lookup ski
 
 ## Getting around
 
-Use the most recent message with buttons. The bot edits the current card in place or removes buttons from the previous card after sending a new one. Message text, invitations and history remain. If Telegram refuses to edit an older message, open `/menu`. Bots cannot fetch past chat history to remove all pre-upgrade keyboards at once.
+Use the most recent message with buttons. The bot edits the current card in place or removes buttons from the previous card after sending a new one. Message text, invitations and history remain. If Telegram refuses to edit an older message, reopen the event from `/events` or return home with `/menu`. Bots cannot fetch past chat history to remove all pre-upgrade keyboards at once.
 
-`/menu` shows up to three recent events. `/events` lists all of them. Tap one to see group spending, what you paid, your share and what you owe or should get back. Your own transfers appear first. History starts with the latest expenses. Most taps update the same message; invitation links stay in the chat. Open Participants and select a name for member actions. Event settings control currency and invite expiry, while `/settings` changes your personal language.
+`/menu` shows up to three recent events. `/events` lists all of them. The event dashboard shows group spending, what you paid, your share and what you owe or should get back. It has **Expense**, **Receipt**, **Balance**, **History** and **More**. Next to **More** is **Event overview** when the Mini App is enabled, or **My events** otherwise. If the owner is the only active participant and there are no active expenses, they also get an **Invite someone** shortcut.
+
+**More** contains **People**, **Settings** for the owner, **Snapshot** when the Mini App is enabled, **My events** and **Home**. **Balance** lists your own transfers first, and **History** starts with the latest expenses. In **People**, select a name for member actions. Event settings control currency and invite expiry, while `/settings` changes your personal language.
 
 ## Split a trip
 
